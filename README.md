@@ -3,10 +3,13 @@
   <h1>Cloud</h1>
   <p><strong>A fast, local-first cloud drive for Linux, macOS and Windows.</strong></p>
   <p>Native Rust application · Streaming storage engine · Content-addressed transfers</p>
-  <img src="https://img.shields.io/badge/version-0.1.1-111111?style=flat-square" alt="Version 0.1.1">
-  <img src="https://img.shields.io/badge/Rust-1.101.0-dea584?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.101.0">
-  <img src="https://img.shields.io/badge/UI-Iced_0.14-6b8afd?style=flat-square" alt="Iced 0.14">
-  <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-777777?style=flat-square" alt="Desktop platforms">
+  <img src="https://img.shields.io/badge/version-0.1.1-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/Rust-1.101.0-dea584?style=flat-square&logo=rust&logoColor=white" alt="Rust">
+  <img src="https://img.shields.io/badge/Iced-0.14-6b8afd?style=flat-square" alt="Iced">
+  <img src="https://img.shields.io/badge/Tokio-1.55-111111?style=flat-square" alt="Tokio">
+  <img src="https://img.shields.io/badge/Axum-0.8-6f42c1?style=flat-square" alt="Axum">
+  <img src="https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
+  <img src="https://img.shields.io/badge/Python-3.15-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
   <br><a href="#overview">Overview</a> · <a href="#architecture">Architecture</a> · <a href="#project-layout">Project layout</a> · <a href="#build">Build</a> · <a href="docs/ROADMAP.md">Roadmap</a>
 </div>
 
@@ -18,7 +21,7 @@ Cloud is a Rust-first desktop drive designed around predictable resource use, st
 
 The project is deliberately **local-first**. The desktop client, storage boundary, transfer primitives and HTTP service are separate components, so remote storage can be introduced without coupling the UI to a provider or loading large files into memory.
 
-> **Project status:** early engineering preview. The repository contains a working UI shell, local storage primitives, streaming checksum/chunk utilities and a health-only HTTP service. It is not yet a complete hosted cloud service: account auth, remote object storage, end-to-end sync, sharing, conflict resolution and production deployment remain on the roadmap.
+> **Project status:** early engineering preview. The repository contains a desktop UI shell, local storage primitives with unit tests, streaming checksum/chunk utilities and a health-only HTTP service. It is not yet a complete hosted cloud service: account auth, remote object storage, end-to-end sync, sharing, conflict resolution and production deployment remain on the roadmap.
 
 ## Design principles
 
@@ -103,7 +106,7 @@ The directory boundaries are intentional. UI code does not own storage policy; p
 
 - Rust stable **1.101.0** (pinned in `rust-toolchain.toml`)
 - Cargo and the platform toolchain required by Iced/wgpu
-- Linux: supported desktop session and graphics stack; install your distribution's development packages for X11/Wayland as required by the selected backend
+- Linux: supported desktop session and graphics stack; install distribution development packages for the selected backend
 - macOS: Xcode Command Line Tools
 - Windows: Visual Studio C++ Build Tools and the Windows SDK
 
@@ -134,7 +137,7 @@ See [Performance engineering](docs/PERFORMANCE.md) for the benchmark protocol, m
 - Release automation: `.github/workflows/release.yml`
 - Rust package publishing workflow: `.github/workflows/publish-crates.yml` (manual, requires a configured registry token and reserved package names)
 
-No binary installer is advertised until the release workflow has built and verified it on its target runner.
+No signed binary installer is advertised until the release workflow has built and verified it on its target runner.
 
 ## Security
 

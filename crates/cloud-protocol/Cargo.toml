@@ -9,4 +9,3 @@ description = "Versioned domain and wire types for Cloud"
 
 [dependencies]
 serde.workspace = true
-uuid.workspace = true

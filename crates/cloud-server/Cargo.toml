@@ -9,7 +9,7 @@ description = "HTTP health and service boundary for Cloud"
 
 [dependencies]
 axum.workspace = true
-cloud-protocol = { path = "../cloud-protocol" }
+cloud-protocol = { path = "../cloud-protocol", version = "0.1.1" }
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

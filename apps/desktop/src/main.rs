@@ -27,6 +27,15 @@ impl Section {
             Self::Shared => "Shared",
         }
     }
+
+    fn includes(self, item: &FileItem) -> bool {
+        match self {
+            Self::AllFiles => true,
+            Self::Recents => matches!(item.modified, "Today" | "Yesterday"),
+            Self::Starred => item.starred,
+            Self::Shared => item.shared,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +52,8 @@ struct FileItem {
     modified: &'static str,
     size: &'static str,
     symbol: &'static str,
+    starred: bool,
+    shared: bool,
 }
 
 struct App {
@@ -59,12 +70,12 @@ impl Default for App {
             query: String::new(),
             selected: None,
             files: vec![
-                FileItem { name: "Design system", kind: "Folder", modified: "Today", size: "—", symbol: "▰" },
-                FileItem { name: "Product brief.pdf", kind: "PDF document", modified: "Yesterday", size: "2.4 MB", symbol: "▤" },
-                FileItem { name: "Research notes.md", kind: "Markdown document", modified: "Dec 22", size: "18 KB", symbol: "≡" },
-                FileItem { name: "Brand assets", kind: "Folder", modified: "Dec 20", size: "—", symbol: "▰" },
-                FileItem { name: "Launch plan.xlsx", kind: "Spreadsheet", modified: "Dec 18", size: "640 KB", symbol: "▦" },
-                FileItem { name: "Prototype.sketch", kind: "Design file", modified: "Dec 16", size: "8.1 MB", symbol: "◇" },
+                FileItem { name: "Design system", kind: "Folder", modified: "Today", size: "—", symbol: "▰", starred: true, shared: false },
+                FileItem { name: "Product brief.pdf", kind: "PDF document", modified: "Yesterday", size: "2.4 MB", symbol: "▤", starred: false, shared: true },
+                FileItem { name: "Research notes.md", kind: "Markdown document", modified: "Dec 22", size: "18 KB", symbol: "≡", starred: true, shared: true },
+                FileItem { name: "Brand assets", kind: "Folder", modified: "Dec 20", size: "—", symbol: "▰", starred: false, shared: false },
+                FileItem { name: "Launch plan.xlsx", kind: "Spreadsheet", modified: "Dec 18", size: "640 KB", symbol: "▦", starred: false, shared: true },
+                FileItem { name: "Prototype.sketch", kind: "Design file", modified: "Dec 16", size: "8.1 MB", symbol: "◇", starred: true, shared: false },
             ],
         }
     }
@@ -79,6 +90,7 @@ impl App {
             }
             Message::SearchChanged(query) => {
                 self.query = query;
+                self.selected = None;
             }
             Message::SelectFile(index) => {
                 self.selected = Some(index);
@@ -91,7 +103,6 @@ impl App {
             column![
                 text("CLOUD").size(13),
                 text("Personal drive").size(12),
-                button(text("＋  Add files")).width(Length::Fill),
                 column![
                     button(text("▦  All Files")).width(Length::Fill)
                         .on_press(Message::Navigate(Section::AllFiles)),
@@ -128,11 +139,14 @@ impl App {
         .align_y(Alignment::Center)
         .spacing(16);
 
+        let query = self.query.to_lowercase();
         let list = self
             .files
             .iter()
             .enumerate()
-            .filter(|(_, item)| item.name.to_lowercase().contains(&self.query.to_lowercase()))
+            .filter(|(_, item)| {
+                self.section.includes(item) && item.name.to_lowercase().contains(&query)
+            })
             .fold(
                 column![
                     row![
