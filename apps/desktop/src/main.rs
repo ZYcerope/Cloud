@@ -1,6 +1,6 @@
 use iced::{
-    widget::{button, column, container, row, scrollable, text, text_input, Space},
     Alignment, Element, Length, Theme,
+    widget::{Space, button, column, container, row, scrollable, text, text_input},
 };
 
 fn main() -> iced::Result {
@@ -216,11 +216,8 @@ impl App {
                         button(
                             row![
                                 text(item.symbol).size(18),
-                                column![
-                                    text(item.name).size(13),
-                                    text(item.kind).size(11),
-                                ]
-                                .spacing(2),
+                                column![text(item.name).size(13), text(item.kind).size(11),]
+                                    .spacing(2),
                                 Space::new().width(Length::Fill),
                                 text(item.modified).size(11),
                                 text(item.size).size(11),
