@@ -169,7 +169,12 @@ impl App {
             )
         } else if self.section == Section::Duplicates {
             Task::perform(
-                load_duplicates(catalog, self.vault_root.clone(), self.search.clone()),
+                load_duplicates(
+                    catalog,
+                    self.vault_root.clone(),
+                    self.search.clone(),
+                    scan,
+                ),
                 Message::FilesLoaded,
             )
         } else {
@@ -561,6 +566,8 @@ impl App {
                     Err(error) => self.status = error,
                 }
                 self.selected = None;
+                self.preview.clear();
+                self.snapshots.clear();
                 self.rename_name.clear();
                 self.new_folder_name.clear();
                 self.loading = true;
@@ -1588,8 +1595,19 @@ async fn load_duplicates(
     catalog: Catalog,
     root: PathBuf,
     search: String,
+    scan: bool,
 ) -> Result<LoadedData, String> {
     tokio::task::spawn_blocking(move || {
+        let scan_summary = if scan {
+            Some(
+                catalog
+                    .scan_root(&root)
+                    .map_err(|error| error.to_string())?
+                    .indexed_entries,
+            )
+        } else {
+            None
+        };
         let stats = catalog.stats().map_err(|error| error.to_string())?;
         let listing = catalog
             .duplicate_listing(&root, &search)
@@ -1597,7 +1615,7 @@ async fn load_duplicates(
         Ok::<_, String>(LoadedData {
             listing,
             stats,
-            scan_summary: None,
+            scan_summary,
         })
     })
     .await
