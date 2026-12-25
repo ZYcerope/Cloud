@@ -2,6 +2,7 @@ use std::{
     env,
     path::{Component, Path, PathBuf},
     pin::Pin,
+    sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -106,7 +107,7 @@ struct App {
 
 impl App {
     fn subscription(&self) -> Subscription<Message> {
-        Subscription::run_with(self.vault_root.clone(), watch_vault_stream)
+        Subscription::run_with(Arc::<Path>::from(self.vault_root.as_path()), watch_vault_stream)
     }
 
     fn boot() -> (Self, Task<Message>) {
@@ -211,8 +212,7 @@ impl App {
                 self.selected = Some(path.clone());
                 if let Some(entry) = self.listing.entries.iter().find(|entry| entry.relative_path == path) {
                     self.rename_name = entry.name.clone();
-                    if !entry.is_directory {
-                        if let Some(catalog) = self.catalog.clone() {
+                    if !entry.is_directory && let Some(catalog) = self.catalog.clone() {
                             return Task::perform(
                                 async move {
                                     tokio::task::spawn_blocking(move || {
@@ -225,7 +225,6 @@ impl App {
                                 },
                                 |_| Message::RecentRecorded,
                             );
-                        }
                     }
                 }
                 Task::none()
@@ -1044,11 +1043,11 @@ enum WatchStreamState {
 }
 
 fn watch_vault_stream(
-    root: &PathBuf,
+    root: &Arc<Path>,
 ) -> Pin<Box<dyn iced::futures::Stream<Item = Message> + Send + 'static>> {
     use iced::futures::stream;
 
-    Box::pin(stream::unfold(WatchStreamState::Start(root.clone()), |state| async move {
+    Box::pin(stream::unfold(WatchStreamState::Start(root.to_path_buf()), |state| async move {
         match state {
             WatchStreamState::Start(root) => match VaultWatcher::watch(&root, 512) {
                 Ok((watcher, mut receiver)) => match receiver.recv_batch().await {
@@ -1175,20 +1174,18 @@ fn default_vault_root() -> PathBuf {
         return PathBuf::from(path);
     }
 
-    if cfg!(target_os = "windows") {
-        if let Some(local) = env::var_os("LOCALAPPDATA") {
-            return PathBuf::from(local).join("Cloud").join("Vault");
-        }
+    #[cfg(target_os = "windows")]
+    if let Some(local) = env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(local).join("Cloud").join("Vault");
     }
 
-    if cfg!(target_os = "macos") {
-        if let Some(home) = env::var_os("HOME") {
-            return PathBuf::from(home)
-                .join("Library")
-                .join("Application Support")
-                .join("Cloud")
-                .join("Vault");
-        }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("Cloud")
+            .join("Vault");
     }
 
     if let Some(data_home) = env::var_os("XDG_DATA_HOME") {
