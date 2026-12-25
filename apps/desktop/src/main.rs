@@ -172,12 +172,7 @@ impl App {
             )
         } else if self.section == Section::Duplicates {
             Task::perform(
-                load_duplicates(
-                    catalog,
-                    self.vault_root.clone(),
-                    self.search.clone(),
-                    scan,
-                ),
+                load_duplicates(catalog, self.vault_root.clone(), self.search.clone(), scan),
                 Message::FilesLoaded,
             )
         } else {
@@ -594,10 +589,8 @@ impl App {
     }
 
     fn sidebar(&self) -> Element<'_, Message> {
-        let nav_button = |label: &'static str,
-                          icon_name: &'static str,
-                          section: Section,
-                          active: bool| {
+        let nav_button =
+            |label: &'static str, icon_name: &'static str, section: Section, active: bool| {
             let icon_bytes: &[u8] = match icon_name {
                 "all" => include_bytes!("../../../assets/tabler-layout-grid.svg"),
                 "recent" => include_bytes!("../../../assets/tabler-clock.svg"),
@@ -1152,9 +1145,7 @@ impl App {
                 text(entry.relative_path.clone())
                     .size(11)
                     .color(Color::from_rgb8(73, 80, 90)),
-                text("SIZE")
-                    .size(10)
-                    .color(Color::from_rgb8(140, 147, 157)),
+                text("SIZE").size(10).color(Color::from_rgb8(140, 147, 157)),
                 text(if entry.is_directory {
                     "—".to_owned()
                 } else {
@@ -1236,7 +1227,10 @@ impl App {
                             )
                             .padding(9)
                             .width(Length::Fill)
-                            .style(|_| container::Style::default().background(Color::from_rgb8(247, 250, 255))),
+                            .style(|_| {
+                                container::Style::default()
+                                    .background(Color::from_rgb8(247, 250, 255))
+                            }),
                         )
                         .height(Length::Fixed(112.0)),
                     )
@@ -1695,9 +1689,11 @@ async fn load_selection_data(
     let thumbnail = if is_file && !in_trash && is_thumbnail_image(&path) {
         let thumbnail_root = root.clone();
         let thumbnail_path = path.clone();
-        tokio::task::spawn_blocking(move || create_image_thumbnail(&thumbnail_root, &thumbnail_path))
-            .await
-            .map_err(|error| error.to_string())??
+        tokio::task::spawn_blocking(move || {
+            create_image_thumbnail(&thumbnail_root, &thumbnail_path)
+        })
+        .await
+        .map_err(|error| error.to_string())??
     } else {
         None
     };
@@ -1767,17 +1763,10 @@ fn create_image_thumbnail(root: &Path, relative: &str) -> Result<Option<Vec<u8>>
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map(|time| time.as_nanos())
         .unwrap_or_default();
-    let cache_key = blake3::hash(
-        format!(
-            "{}:{}:{}",
-            relative,
-            metadata.len(),
-            modified
-        )
-        .as_bytes(),
-    )
-    .to_hex()
-    .to_string();
+    let cache_key =
+        blake3::hash(format!("{}:{}:{}", relative, metadata.len(), modified).as_bytes())
+            .to_hex()
+            .to_string();
 
     let control = root.join(".cloud");
     match std::fs::symlink_metadata(&control) {
@@ -1879,9 +1868,31 @@ fn is_previewable_text(path: &str) -> bool {
             .unwrap_or_default()
             .to_ascii_lowercase()
             .as_str(),
-        "txt" | "md" | "markdown" | "rs" | "py" | "js" | "jsx" | "ts" | "tsx"
-            | "json" | "csv" | "toml" | "yaml" | "yml" | "xml" | "html" | "css"
-            | "log" | "ini" | "sh" | "go" | "c" | "h" | "cpp" | "hpp"
+        "txt"
+            | "md"
+            | "markdown"
+            | "rs"
+            | "py"
+            | "js"
+            | "jsx"
+            | "ts"
+            | "tsx"
+            | "json"
+            | "csv"
+            | "toml"
+            | "yaml"
+            | "yml"
+            | "xml"
+            | "html"
+            | "css"
+            | "log"
+            | "ini"
+            | "sh"
+            | "go"
+            | "c"
+            | "h"
+            | "cpp"
+            | "hpp"
     )
 }
 
@@ -1950,7 +1961,8 @@ fn file_icon(entry: &CatalogEntry, size: f32) -> Element<'static, Message> {
                 "ARCHIVE",
                 r##"<path d="M22 14h20v36H22z" fill="#FFFFFF"/><path d="M30 14v5h4v5h-4v5h4v5h-4v5h4v5h-4v6" stroke="#4E91DF" stroke-width="3" stroke-linejoin="round"/><path d="M25 19h3M39 19h2" stroke="#A1CFFF" stroke-width="2" stroke-linecap="round"/>"##,
             ),
-            "rs" | "py" | "js" | "ts" | "go" | "toml" | "json" | "html" | "css" | "yaml" | "yml" => (
+            "rs" | "py" | "js" | "ts" | "go" | "toml" | "json" | "html" | "css" | "yaml"
+            | "yml" => (
                 "#A6D4FF",
                 "#3F82DC",
                 "CODE",
@@ -1981,10 +1993,12 @@ fn file_icon(entry: &CatalogEntry, size: f32) -> Element<'static, Message> {
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{start}"/><stop offset="1" stop-color="{end}"/></linearGradient><linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".3"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs><rect x="1" y="1" width="62" height="62" rx="17" fill="url(#g)"/><path d="M18 2h28c9 0 16 7 16 16v3H2v-3C2 9 9 2 18 2Z" fill="url(#gloss)"/>{artwork}<text x="32" y="58" text-anchor="middle" font-family="Inter,Segoe UI,sans-serif" font-size="5.8" font-weight="700" letter-spacing=".5" fill="#FFFFFF" opacity=".9">{label}</text></svg>"##
     );
 
-    iced::widget::svg(iced::widget::svg::Handle::from_memory(svg_data.into_bytes()))
-        .width(Length::Fixed(size))
-        .height(Length::Fixed(size))
-        .into()
+    iced::widget::svg(iced::widget::svg::Handle::from_memory(
+        svg_data.into_bytes(),
+    ))
+    .width(Length::Fixed(size))
+    .height(Length::Fixed(size))
+    .into()
 }
 
 fn card_style(_: &Theme) -> container::Style {
@@ -2082,8 +2096,8 @@ mod tests {
         let first = create_image_thumbnail(&root, "sample.png")
             .expect("thumbnail generation")
             .expect("thumbnail bytes");
-        let dimensions = image::image_dimensions_from_memory(&first)
-            .expect("thumbnail dimensions");
+        let dimensions =
+            image::image_dimensions_from_memory(&first).expect("thumbnail dimensions");
         assert!(dimensions.0 <= 360);
         assert!(dimensions.1 <= 220);
 
@@ -2103,4 +2117,3 @@ mod tests {
         assert!(!is_previewable_text("photo.png"));
     }
 }
-
