@@ -54,7 +54,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "Formatting and lockfile are already current."
           else
-            git commit -m "chore: format and lock Cloud 0.1.4 [skip ci]"
+            git commit -m "chore: format and lock Cloud 0.1.4"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
