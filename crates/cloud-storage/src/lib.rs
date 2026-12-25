@@ -539,7 +539,9 @@ impl LocalVault {
         let snapshot_path = directory.join(id);
         let path_metadata = directory.join(format!("{id}.path"));
         let original_path = String::from_utf8(
-            fs::read(&path_metadata).await.map_err(|_| StorageError::InvalidSnapshot)?,
+            fs::read(&path_metadata)
+                .await
+                .map_err(|_| StorageError::InvalidSnapshot)?,
         )
         .map_err(|_| StorageError::InvalidSnapshot)?;
         let destination = self.resolve_relative(&original_path)?;
@@ -564,14 +566,16 @@ impl LocalVault {
             self.create_snapshot(&original_path).await?;
         }
 
-        let temporary = destination_parent.join(format!(".cloud-restore-{}.partial", Uuid::new_v4()));
+        let temporary =
+            destination_parent.join(format!(".cloud-restore-{}.partial", Uuid::new_v4()));
         fs::copy(&snapshot_path, &temporary).await?;
         let restored = OpenOptions::new().write(true).open(&temporary).await?;
         restored.sync_all().await?;
         drop(restored);
 
         if current {
-            let backup = destination_parent.join(format!(".cloud-restore-{}.backup", Uuid::new_v4()));
+            let backup =
+                destination_parent.join(format!(".cloud-restore-{}.backup", Uuid::new_v4()));
             fs::rename(&destination, &backup).await?;
             if let Err(error) = fs::rename(&temporary, &destination).await {
                 let _ = fs::rename(&backup, &destination).await;
@@ -1001,8 +1005,13 @@ mod tests {
     #[tokio::test]
     async fn previews_are_bounded_and_report_truncation() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let vault = LocalVault::open(directory.path()).await.expect("vault opens");
-        vault.write_atomic("large.txt", b"0123456789").await.expect("file written");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        vault
+            .write_atomic("large.txt", b"0123456789")
+            .await
+            .expect("file written");
 
         let (preview, truncated) = vault.read_preview("large.txt", 5).await.expect("preview");
         assert_eq!(preview, b"01234");
@@ -1017,14 +1026,32 @@ mod tests {
     async fn snapshots_restore_previous_content_and_preserve_current_version() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let vault = LocalVault::open(directory.path()).await.expect("vault opens");
-        vault.write_atomic("notes.md", b"version one").await.expect("first version");
-        let snapshot = vault.create_snapshot("notes.md").await.expect("snapshot created");
+        vault
+            .write_atomic("notes.md", b"version one")
+            .await
+            .expect("first version");
+        let snapshot = vault
+            .create_snapshot("notes.md")
+            .await
+            .expect("snapshot created");
 
-        vault.write_atomic("notes.md", b"version two").await.expect("second version");
-        vault.restore_snapshot(&snapshot.id).await.expect("snapshot restored");
+        vault
+            .write_atomic("notes.md", b"version two")
+            .await
+            .expect("second version");
+        vault
+            .restore_snapshot(&snapshot.id)
+            .await
+            .expect("snapshot restored");
 
-        assert_eq!(vault.read("notes.md").await.expect("restored file"), b"version one");
-        let versions = vault.list_snapshots("notes.md").await.expect("versions list");
+        assert_eq!(
+            vault.read("notes.md").await.expect("restored file"),
+            b"version one"
+        );
+        let versions = vault
+            .list_snapshots("notes.md")
+            .await
+            .expect("versions list");
         assert_eq!(versions.len(), 2);
         assert_eq!(versions[0].size_bytes, b"version two".len() as u64);
         assert_eq!(versions[1].size_bytes, b"version one".len() as u64);
@@ -1033,8 +1060,13 @@ mod tests {
     #[tokio::test]
     async fn snapshots_reject_directories() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let vault = LocalVault::open(directory.path()).await.expect("vault opens");
-        vault.create_directory("folder").await.expect("folder created");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        vault
+            .create_directory("folder")
+            .await
+            .expect("folder created");
         assert!(matches!(
             vault.create_snapshot("folder").await,
             Err(StorageError::SnapshotRequiresFile)
