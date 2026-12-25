@@ -4,7 +4,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use cloud_storage::{DirectoryEntry, DirectoryListing, LocalVault};
+use cloud_storage::{DirectoryListing, LocalVault};
 use iced::{
     Alignment, Element, Length, Task, Theme,
     widget::{Space, button, column, container, row, scrollable, text, text_input},
@@ -230,7 +230,7 @@ impl App {
                 }
                 let root = self.vault_root.clone();
                 let source_path = PathBuf::from(&source);
-                let destination = source_path.parent().unwrap_or_default().join(name);
+                let destination = source_path.parent().map(PathBuf::from).unwrap_or_default().join(name);
                 self.loading = true;
                 Task::perform(
                     async move {
