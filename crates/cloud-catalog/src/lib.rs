@@ -416,7 +416,7 @@ pub fn default_catalog_path() -> PathBuf {
 
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        return std::env::var_os("XDG_DATA_HOME")
+        std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .or_else(|| {
                 std::env::var_os("HOME")
@@ -425,7 +425,7 @@ pub fn default_catalog_path() -> PathBuf {
             })
             .unwrap_or_else(std::env::temp_dir)
             .join("Cloud")
-            .join("catalog.sqlite3");
+            .join("catalog.sqlite3")
     }
 
     #[cfg(not(any(unix, target_os = "windows")))]
