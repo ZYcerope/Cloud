@@ -56,13 +56,20 @@ where
 {
     validate_config(config)?;
 
+    let to_size = |size: u32| {
+        usize::try_from(size).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "FastCDC chunk size does not fit this platform",
+            )
+        })
+    };
     let chunker = StreamCDC::new(
         reader,
-        config.min_bytes,
-        config.average_bytes,
-        config.max_bytes,
-    )
-    .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
+        to_size(config.min_bytes)?,
+        to_size(config.average_bytes)?,
+        to_size(config.max_bytes)?,
+    );
 
     for (index, result) in chunker.enumerate() {
         let chunk = result
