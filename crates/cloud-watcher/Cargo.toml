@@ -11,3 +11,6 @@ description = "Bounded cross-platform filesystem watcher and debounced change ba
 notify.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
