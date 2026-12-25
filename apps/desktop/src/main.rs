@@ -1733,7 +1733,8 @@ fn is_thumbnail_image(path: &str) -> bool {
 fn create_image_thumbnail(root: &Path, relative: &str) -> Result<Option<Vec<u8>>, String> {
     const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
     const MAX_SOURCE_PIXELS: u64 = 20_000_000;
-    const MAX_CACHE_BYTES: u64 = 2 * 1024 * 1024;
+    const MAX_CACHE_BYTES: u64 = 512 * 1024;
+    const MAX_CACHE_ENTRIES: usize = 256;
 
     let root = std::fs::canonicalize(root).map_err(|error| error.to_string())?;
     let source = root.join(relative);
@@ -1839,8 +1840,35 @@ fn create_image_thumbnail(root: &Path, relative: &str) -> Result<Option<Vec<u8>>
             return Err(error.to_string());
         }
     }
+    prune_thumbnail_cache(&cache, MAX_CACHE_ENTRIES)?;
 
     Ok(Some(bytes))
+}
+
+fn prune_thumbnail_cache(cache: &Path, max_entries: usize) -> Result<(), String> {
+    let mut entries = Vec::new();
+    for item in std::fs::read_dir(cache).map_err(|error| error.to_string())? {
+        let item = item.map_err(|error| error.to_string())?;
+        let path = item.path();
+        if path.extension().and_then(|value| value.to_str()) != Some("png") {
+            continue;
+        }
+        let metadata = item.metadata().map_err(|error| error.to_string())?;
+        if !metadata.is_file() {
+            continue;
+        }
+        let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
+        entries.push((modified, path));
+    }
+
+    if entries.len() > max_entries {
+        entries.sort_by_key(|entry| entry.0);
+        let remove_count = entries.len() - max_entries;
+        for (_, path) in entries.into_iter().take(remove_count) {
+            std::fs::remove_file(path).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 fn is_previewable_text(path: &str) -> bool {
