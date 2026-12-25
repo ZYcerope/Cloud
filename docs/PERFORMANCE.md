@@ -15,7 +15,7 @@ No claim that Cloud is faster than iCloud, Syncthing, Seafile or another file ma
 | Watcher output batch | 2,048 changes | Convert large bursts into a full reconciliation |
 | Catalog result snapshot | 2,000 rows | Bound metadata allocation and UI layout |
 | Indexed vault entries | 1,000,000 | Fail safely rather than allow an unbounded catalog scan |
-| AEAD plaintext chunk | 8 MiB | Bound per-chunk encryption buffers |
+| AEAD plaintext chunk | 8 MiB | Bound per-chunk encryption buffers |\n| FastCDC average chunk | 1 MiB | Starting point for incremental transfer; tune with real datasets |\n| FastCDC maximum chunk | 4 MiB | Bound one content-defined chunk buffer |
 | Thumbnail source file | 32 MiB | Reject large/untrusted image inputs |
 | Thumbnail source dimensions | 4,096 px maximum side and 16 million pixels total | Reject unusually large images before full decode |
 | Thumbnail target | 512 px maximum dimension | Keep preview derivatives compact |
@@ -35,7 +35,7 @@ These are current implementation constants, not measured optimal values.
 | Durable journal | Work survives UI/process restarts | Requires compaction and retention policy |
 | Bounded MPSC queue | Backpressure protects memory | Producers wait when workers are saturated |
 | 8 MiB independent AEAD chunks | Bounded crypto memory and retry granularity | Nonce/tag/manifest overhead and chunk-size tuning |
-| WebP thumbnails | Compact local derivatives | Encoding/decoding consumes CPU |
+| FastCDC 2020 | Retains chunk boundaries around local insertions/deletions | Chunk-size parameters need dataset-specific benchmarking |\n| WebP thumbnails | Compact local derivatives | Encoding/decoding consumes CPU |
 | Thin LTO | Release optimization without maximum link-time cost | Longer release builds |
 
 ## No invented benchmarks
@@ -60,11 +60,11 @@ Do not compare a warm page-cache read against a cold physical read. Do not publi
 2. Overflow-triggered full reconciliation (1k / 10k / 100k files).
 3. Full catalog scan and indexed search.
 4. Journal append, claim, retry recovery and scheduler backpressure.
-5. Sequential AEAD encrypt/decrypt throughput at bounded chunk size.
-6. Streaming local import/read throughput.
-7. Thumbnail processing across dimensions and input formats.
-8. Memory stability during long-running watcher and transfer simulations.
-9. UI frame pacing during indexing and event bursts.
+5. FastCDC chunking throughput and chunk-boundary stability on representative data.\n6. Sequential AEAD encrypt/decrypt throughput at bounded chunk size.
+7. Streaming local import/read throughput.
+8. Thumbnail processing across dimensions and input formats.
+9. Memory stability during long-running watcher and transfer simulations.
+10. UI frame pacing during indexing and event bursts.
 
 ## Release gates
 
