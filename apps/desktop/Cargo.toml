@@ -1,0 +1,11 @@
+[package]
+name = "cloud-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Native cross-platform desktop interface for Cloud"
+
+[dependencies]
+iced.workspace = true

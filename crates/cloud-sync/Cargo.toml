@@ -1,0 +1,11 @@
+[package]
+name = "cloud-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Bounded synchronization coordination primitives for Cloud"
+
+[dependencies]
+tokio.workspace = true

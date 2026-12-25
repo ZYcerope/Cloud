@@ -1,0 +1,12 @@
+[package]
+name = "cloud-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Streaming primitives and content-integrity utilities for Cloud"
+
+[dependencies]
+blake3.workspace = true
+tokio.workspace = true

@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = [
+    "apps/desktop",
+    "crates/cloud-core",
+    "crates/cloud-protocol",
+    "crates/cloud-storage",
+    "crates/cloud-sync",
+    "crates/cloud-server",
+]
+
+[workspace.package]
+version = "0.1.1"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.101"
+authors = ["Cloud Contributors"]
+repository = "https://github.com/ZYcerope/Cloud"
+
+[workspace.dependencies]
+axum = "0.8.9"
+blake3 = "1"
+iced = { version = "0.14.0", features = ["svg"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uuid = { version = "1", features = ["v4"] }
+
+[profile.dev]
+debug = 1
+incremental = true
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
+[profile.release.package."*"]
+opt-level = 3

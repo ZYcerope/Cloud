@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Cloud</title>
+  <desc id="desc">A cloud outline with three connected storage nodes on a white field.</desc>
+  <rect width="512" height="512" rx="112" fill="#FFFFFF"/>
+  <path d="M145 333h218a75 75 0 0 0 2-150 111 111 0 0 0-210-12 82 82 0 0 0-10 162Z"
+        fill="none" stroke="#15171A" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M184 333v-37m72 37v-63m72 63v-37"
+        fill="none" stroke="#3978F6" stroke-width="15" stroke-linecap="round"/>
+  <circle cx="184" cy="282" r="13" fill="#3978F6"/>
+  <circle cx="256" cy="256" r="13" fill="#3978F6"/>
+  <circle cx="328" cy="282" r="13" fill="#3978F6"/>
+  <path d="M184 397h144" fill="none" stroke="#D9DEE7" stroke-width="10" stroke-linecap="round"/>
+</svg>

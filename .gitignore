@@ -1,0 +1,15 @@
+/target
+/dist
+/build
+*.log
+*.tmp
+*.partial
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.env
+.env.*
+!.env.example
+coverage/
+benchmark-results/
