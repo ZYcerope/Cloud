@@ -58,7 +58,11 @@ A rename updates the path prefix in the same metadata catalog so directory desce
 
 The local vault owns filesystem paths. Imports use bounded streaming copy through a temporary sibling and install the destination only after writing completes. Existing destinations are rejected instead of silently overwritten. Directory enumeration skips symlinks and limits a snapshot to 2,000 entries. Empty directories can be removed, while non-empty directories are deliberately preserved.
 
-## Recoverable local trash\n\nDeleted items are moved into the vault's hidden `.cloud/trash` directory. A UUID-named sidecar stores the original vault-relative path; it is not mixed into the normal catalog scan. Restore validates the stored path, recreates a missing parent directory when needed, and refuses to overwrite an existing destination. Permanent deletion removes files or empty directories only. Trash stays on the same device and is not a backup.\n\n## Local previews, snapshots and duplicate scans
+## Recoverable local trash
+
+Deleted items are moved into the vault's hidden `.cloud/trash` directory. A UUID-named sidecar stores the original vault-relative path; it is not mixed into the normal catalog scan. Restore validates the stored path, recreates a missing parent directory when needed, and refuses to overwrite an existing destination. Permanent deletion removes files or empty directories only. Trash stays on the same device and is not a backup.
+
+## Local previews, snapshots and duplicate scans
 
 Text preview uses a bounded prefix read and is rendered as inert UTF-8 text. It does not execute HTML, scripts or embedded content. Raster image thumbnails are generated on demand in a hidden `.cloud/thumbnails` cache, keyed by path, file size and modification time. Source size, dimensions, decoder allocation and cached entry count are bounded. A local version snapshot is a UUID-addressed copy in the hidden `.cloud/versions` directory with sidecar metadata; the catalog does not index its bytes. Restore first snapshots the currently materialized file, stages the chosen revision in a temporary sibling and then replaces the destination with rollback on failed rename. Snapshot retention is bounded per file. Exact duplicate detection prefilters by file size and hashes candidates through a fixed-size buffer; it is an on-demand local scan, not a persistent or background hash index.
 
