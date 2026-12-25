@@ -3,13 +3,14 @@
   <h1>Cloud</h1>
   <p><strong>A fast, local-first cloud drive for Linux, macOS and Windows.</strong></p>
   <p>Native Rust application · Streaming storage engine · Content-addressed transfers</p>
-  <img src="https://img.shields.io/badge/version-0.1.1-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-0.1.2-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/Rust-1.101.0-dea584?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/Iced-0.14-6b8afd?style=flat-square" alt="Iced">
-  <img src="https://img.shields.io/badge/Tokio-1.55-111111?style=flat-square" alt="Tokio">
-  <img src="https://img.shields.io/badge/Axum-0.8-6f42c1?style=flat-square" alt="Axum">
-  <img src="https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
-  <img src="https://img.shields.io/badge/Python-3.15-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/Tokio-1.55.0-111111?style=flat-square" alt="Tokio">
+  <img src="https://img.shields.io/badge/Axum-0.8.9-6f42c1?style=flat-square" alt="Axum">
+  <img src="https://img.shields.io/badge/BLAKE3-1.8.9-444444?style=flat-square" alt="BLAKE3">
+  <img src="https://img.shields.io/badge/Go-1.27.5-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go">
+  <img src="https://img.shields.io/badge/Python-3.15.3-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
   <br><a href="#overview">Overview</a> · <a href="#architecture">Architecture</a> · <a href="#project-layout">Project layout</a> · <a href="#build">Build</a> · <a href="docs/ROADMAP.md">Roadmap</a>
 </div>
 
@@ -35,7 +36,7 @@ The project is deliberately **local-first**. The desktop client, storage boundar
 
 ## Feature map
 
-| Area | 0.1.1 status |
+| Area | 0.1.2 status |
 |---|---|
 | Cross-platform desktop UI shell | Implemented with Iced |
 | White, iCloud-influenced layout | Implemented as a UI foundation |
@@ -130,7 +131,7 @@ See [Performance engineering](docs/PERFORMANCE.md) for the benchmark protocol, m
 
 ## Releases and packages
 
-- Current repository milestone: **0.1.1**
+- Current repository milestone: **0.1.2**
 - Initial baseline: **0.1.0**
 - Release notes: [CHANGELOG.md](CHANGELOG.md)
 - Cross-platform packaging notes: [Linux](packages/linux/README.md) · [macOS](packages/macos/README.md) · [Windows](packages/windows/README.md)
@@ -141,7 +142,7 @@ No signed binary installer is advertised until the release workflow has built an
 
 ## Security
 
-Cloud is not ready for untrusted multi-user deployment. The 0.1.1 service exposes health/status endpoints only; it does not implement production authentication, authorization, remote upload, sharing or encryption key management. Do not expose it to the public internet. See [Security model](docs/SECURITY.md).
+Cloud is not ready for untrusted multi-user deployment. The 0.1.2 service exposes health/status endpoints only; it does not implement production authentication, authorization, remote upload, sharing or encryption key management. Do not expose it to the public internet. See [Security model](docs/SECURITY.md).
 
 Report security issues privately using [SECURITY.md](SECURITY.md).
 

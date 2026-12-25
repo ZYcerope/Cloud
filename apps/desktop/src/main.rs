@@ -1,10 +1,11 @@
 use iced::{
+    widget::{button, column, container, row, scrollable, text, text_input, Space},
     Alignment, Element, Length, Theme,
-    widget::{Space, button, column, container, row, scrollable, text, text_input},
 };
 
 fn main() -> iced::Result {
-    iced::application("Cloud", App::update, App::view)
+    iced::application(App::default, App::update, App::view)
+        .title(|_| String::from("Cloud"))
         .window_size((1180.0, 760.0))
         .theme(|_| Theme::Light)
         .run()
@@ -166,10 +167,10 @@ impl App {
                         .on_press(Message::Navigate(Section::Shared)),
                 ]
                 .spacing(6),
-                Space::with_height(Length::Fill),
+                Space::new().height(Length::Fill),
                 text("SYNC STATUS").size(11),
                 text("Local preview").size(12),
-                text("Remote sync is not enabled in 0.1.1").size(10),
+                text("Remote sync is not enabled in 0.1.2").size(10),
             ]
             .spacing(14)
             .padding(20),
@@ -183,7 +184,7 @@ impl App {
                 text("Your files, organised in one place.").size(12),
             ]
             .spacing(4),
-            Space::with_width(Length::Fill),
+            Space::new().width(Length::Fill),
             text_input("Search files", &self.query)
                 .on_input(Message::SearchChanged)
                 .width(Length::Fixed(240.0)),
@@ -203,7 +204,7 @@ impl App {
                 column![
                     row![
                         text("NAME").size(10),
-                        Space::with_width(Length::Fill),
+                        Space::new().width(Length::Fill),
                         text("MODIFIED").size(10),
                         text("SIZE").size(10),
                     ]
@@ -215,9 +216,12 @@ impl App {
                         button(
                             row![
                                 text(item.symbol).size(18),
-                                column![text(item.name).size(13), text(item.kind).size(11),]
-                                    .spacing(2),
-                                Space::with_width(Length::Fill),
+                                column![
+                                    text(item.name).size(13),
+                                    text(item.kind).size(11),
+                                ]
+                                .spacing(2),
+                                Space::new().width(Length::Fill),
                                 text(item.modified).size(11),
                                 text(item.size).size(11),
                             ]

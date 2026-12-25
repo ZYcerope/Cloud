@@ -9,9 +9,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
-    name: \${{ matrix.os }} / \${{ matrix.target }}
+    name: ${{ matrix.os }} / ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
@@ -25,34 +29,34 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             suffix: windows-x86_64
-    runs-on: \${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: 1.101.0
-          targets: \${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2.9.3
       - name: Build desktop and service
-        run: cargo build --release --target \${{ matrix.target }} -p cloud-desktop -p cloud-server
+        run: cargo build --release --target ${{ matrix.target }} -p cloud-desktop -p cloud-server
       - name: Stage Unix binaries
         if: runner.os != 'Windows'
         shell: bash
         run: |
           mkdir -p dist
-          cp target/\${{ matrix.target }}/release/cloud-desktop dist/
-          cp target/\${{ matrix.target }}/release/cloud-server dist/
-          tar -czf cloud-\${{ matrix.suffix }}.tar.gz -C dist .
+          cp target/${{ matrix.target }}/release/cloud-desktop dist/
+          cp target/${{ matrix.target }}/release/cloud-server dist/
+          tar -czf cloud-${{ matrix.suffix }}.tar.gz -C dist .
       - name: Stage Windows binaries
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/\${{ matrix.target }}/release/cloud-desktop.exe dist/
-          Copy-Item target/\${{ matrix.target }}/release/cloud-server.exe dist/
-          Compress-Archive -Path dist/* -DestinationPath cloud-\${{ matrix.suffix }}.zip
-      - uses: actions/upload-artifact@v4
+          Copy-Item target/${{ matrix.target }}/release/cloud-desktop.exe dist/
+          Copy-Item target/${{ matrix.target }}/release/cloud-server.exe dist/
+          Compress-Archive -Path dist/* -DestinationPath cloud-${{ matrix.suffix }}.zip
+      - uses: actions/upload-artifact@v7.0.2
         with:
-          name: cloud-\${{ matrix.suffix }}
-          path: cloud-\${{ matrix.suffix }}.*
+          name: cloud-${{ matrix.suffix }}
+          path: cloud-${{ matrix.suffix }}.*
           if-no-files-found: error

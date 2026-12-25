@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.2] - 2026-12-25
+
+### Updated
+- Pinned direct Rust dependencies to their latest verified stable releases.
+- Updated Go and Python toolchains to Go 1.27.5 and Python 3.15.3.
+- Updated GitHub Actions to current major releases.
+- Added weekly Dependabot updates for Cargo, Go modules and GitHub Actions.
+
+### Fixed
+- Migrated desktop boot and spacing widgets to the Iced 0.14 API.
+- Removed unused workspace package metadata that produced Cargo warnings.
+
 ## [0.1.1] - 2026-12-25
 
 ### Added
