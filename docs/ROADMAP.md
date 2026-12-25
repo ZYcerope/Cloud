@@ -51,6 +51,19 @@ Milestones are targets, not promises. A feature is complete only when its implem
 - [x] CI workflow for capturing the real app in landscape and uploading demo artifacts
 - [ ] Cross-platform visual regression baselines and accessibility review
 
+## 0.4.2 — performance and interface refinement
+
+- [x] Show the last committed catalog immediately, then reconcile in a delayed background worker
+- [x] Run full filesystem reconciliation through a separate WAL connection
+- [x] Update catalog metadata per path after imports, folder creation, rename, trash and restore
+- [x] Debounce search and ignore stale asynchronous results
+- [x] Cache reusable SVG handles and cap visible catalog snapshots at 500 entries
+- [x] Maintain file/folder/byte counters through SQLite triggers
+- [x] Re-index restored folders without scanning unrelated vault paths
+- [ ] Publish real desktop showcase GIFs and a 4K landscape screenshot
+- [ ] Replace temporary bundled icon artwork with approved Color-style SVG assets after a valid SVG license/source is supplied
+- [ ] Record benchmark baselines for startup time, scan time, search p95, import throughput and peak RSS
+
 ## 0.5 — fast media library and resilient local changes
 
 - [ ] Video thumbnail generation with a bounded disk cache

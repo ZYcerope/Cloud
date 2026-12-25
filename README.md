@@ -2,7 +2,7 @@
   <img src="assets/brand/cloud-mark.svg" width="96" height="96" alt="Cloud logo">
   <h1>Cloud</h1>
   <p><strong>A calm, local-first desktop drive.</strong></p>
-  <p>Native Rust desktop · iCloud-inspired visual language · Color-coded file library</p>
+  <p>Native Rust desktop · Clean system-native interface · Color-coded file library</p>
   <p>
     <img src="https://img.shields.io/badge/version-0.4.2-2563EB?style=for-the-badge" alt="Version 0.4.2">
     <img src="https://img.shields.io/badge/Rust-1.101.0-DE8A43?style=for-the-badge&logo=rust&logoColor=white" alt="Rust">
@@ -16,13 +16,13 @@
 
 ## Showcase
 
-Cloud 0.4.2 focuses on a more expressive, carefully balanced desktop experience: white surfaces, soft separators, system typography, familiar navigation and color-coded file identities. The interface takes inspiration from iCloud's clarity without copying Apple's logo or proprietary assets.
+Update 0.4.2 focuses on faster startup, responsive search, lighter catalog operations and a cleaner desktop experience.
 
 <!-- CLOUD_DEMO_OUTPUTS_START -->
 <div align="center">
   <p><strong>Real desktop capture · 3840 × 2160</strong></p>
-  <p><em>The 4K screenshot and animated walkthrough previews are published here automatically after the demo capture workflow completes.</em></p>
-  <p>Full-resolution MP4 recordings and ffprobe metadata will be available in the <code>cloud-0.4.2-demo-captures</code> Actions artifact.</p>
+  <p><em>The screenshot and animated GIF walkthroughs are captured from the real desktop application.</em></p>
+  <p>The downloadable Actions artifact contains the lossless 4K landscape screenshot, both GIFs and capture metadata.</p>
 </div>
 <!-- CLOUD_DEMO_OUTPUTS_END -->
 
@@ -32,7 +32,7 @@ Cloud 0.4.2 focuses on a more expressive, carefully balanced desktop experience:
 |---|---|
 | Native Linux, macOS and Windows desktop shell | Implemented |
 | White workspace with system-native typography | Implemented |
-| Color-coded Phosphor Duotone navigation and file icons | Implemented |
+| Color-coded SVG navigation and file icons | Implemented |
 | Real local vault and native multi-file import | Implemented |
 | Create folders, rename items and navigate breadcrumbs | Implemented |
 | Recoverable Recently Deleted with restore | Implemented |
@@ -41,6 +41,7 @@ Cloud 0.4.2 focuses on a more expressive, carefully balanced desktop experience:
 | Bounded text preview and raster image thumbnails | Implemented |
 | Manual local version snapshots and restore | Implemented |
 | SQLite metadata catalog with WAL journaling | Implemented |
+| Constant-time file, folder and storage statistics | Implemented |
 | Global file-name search, Favorites and Recents | Implemented |
 | Background catalog scans and bounded thumbnail cache | Implemented |
 
@@ -48,10 +49,10 @@ Cloud 0.4.2 focuses on a more expressive, carefully balanced desktop experience:
 
 - **Quiet structure:** white surfaces, subtle dividers, comfortable spacing and clear hierarchy.
 - **Meaningful color:** folder blue, image green, document cyan, video violet, archive amber and destructive actions rose.
-- **Consistent iconography:** the Phosphor Duotone family provides a coherent visual rhythm, with a restrained tint for each category.
+- **Consistent iconography:** reusable SVG handles and semantic file colors keep repeated list rows lighter.
 - **Platform-aware typography:** SF Pro Text on macOS, Segoe UI on Windows and Inter on Linux, with system fallback.
 
-The icons are sourced from [Phosphor Icons](https://phosphoricons.com/) under the MIT license. The original asset license and attribution are included in `assets/PHOSPHOR-ICONS-LICENSE.md`. Existing Tabler assets remain licensed separately.
+The bundled SVG artwork is currently the existing MIT-licensed set. The requested Color-style SVG replacements are not included yet: the actual SVG files were not present in the project files, and public-repository redistribution needs a license that permits it.
 
 ## Product boundaries
 
@@ -94,7 +95,7 @@ See [Architecture](docs/ARCHITECTURE.md), [Sync design](docs/SYNC_DESIGN.md), [P
 - macOS: `~/Library/Application Support/Cloud/Vault` and `~/Library/Application Support/Cloud/catalog.sqlite3`
 - Linux: `$XDG_DATA_HOME/Cloud/Vault` and `$XDG_DATA_HOME/Cloud/catalog.sqlite3`; defaults to `~/.local/share/Cloud`
 
-Override paths with `CLOUD_VAULT_DIR` and `CLOUD_INDEX_DB`. The catalog stores metadata only, not file bodies. Rebuilding the catalog from the vault does not delete user files.
+Override paths with `CLOUD_VAULT_DIR` and `CLOUD_INDEX_DB`. The catalog stores metadata only, not file bodies. Startup shows the saved catalog first, then performs a delayed background index refresh; use Refresh to run another reconciliation. Rebuilding the catalog from the vault does not delete user files.
 
 ## Build
 
@@ -112,13 +113,13 @@ The server binds to `127.0.0.1:8080` by default and currently exposes health/sta
 
 ## Performance and safety
 
-Catalog scans and database work run on blocking workers. Image sources, dimensions and thumbnail-cache entries are bounded. File content is not read just to draw a row. The UI listing is capped at 2,000 entries to keep allocations predictable. No performance claim is made without reproducible measurements on named hardware.
+Catalog scans and database work run on blocking workers. Image sources, dimensions and thumbnail-cache entries are bounded. File content is not read just to draw a row. The UI listing is capped at 500 entries per view to keep layout work bounded; larger folders need pagination and virtualized rendering. No performance claim is made without reproducible measurements on named hardware.
 
 See [Performance engineering](docs/PERFORMANCE.md) and [Security model](docs/SECURITY.md).
 
-## Releases
+## Updates
 
-- Current engineering milestone: **0.4.2**
+- Current update: **0.4.2**
 - [Changelog](CHANGELOG.md)
 - [Linux packaging](packages/linux/README.md) · [macOS packaging](packages/macos/README.md) · [Windows packaging](packages/windows/README.md)
 

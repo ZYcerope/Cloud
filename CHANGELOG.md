@@ -2,18 +2,27 @@
 
 ## [0.4.2] - 2026-12-25
 
+### Performance
+- Open the last committed catalog snapshot first, then schedule a delayed background reconciliation after the initial view appears.
+- Run explicit full scans on a separate SQLite connection to keep catalog reads available during reconciliation.
+- Update catalog entries only for imported, created, renamed, deleted or restored paths instead of rescanning the entire drive after every operation.
+- Debounce search input and discard out-of-order asynchronous listing results.
+- Cap each rendered catalog listing at 500 entries and cache SVG handles to avoid rebuilding identical artwork during redraws.
+- Keep file count, folder count and stored bytes in trigger-maintained SQLite counters for constant-time statistics.
+- Restore folder trees into the catalog without forcing an unrelated full-vault scan.
+
 ### Improved
-- Refined the desktop icon language with Phosphor Duotone icons and a restrained semantic palette: blue for the drive, green for images, cyan for documents, violet for media, amber for favorites/archives and rose for destructive actions.
+- Refined the desktop icon language with SVG icon system and a restrained semantic palette: blue for the drive, green for images, cyan for documents, violet for media, amber for favorites/archives and rose for destructive actions.
 - Kept navigation glyphs consistent while making file-type artwork easier to distinguish.
 - Polished search and toolbar controls with matching iconography and clearer labels.
-- Updated the README showcase to publish a lossless 4K landscape screenshot, animated walkthrough previews and links to the full MP4 recordings.
+- Updated the README showcase to use animated GIF walkthroughs and a lossless 4K landscape screenshot.
 
 ### Fixed
 - Fixed desktop compilation issues found by the 0.4.1 CI run: the missing direct BLAKE3 dependency, a moved vault-root path and explicit Iced title/theme closure types.
 - Kept the existing 0.4.1 product feature set unchanged; this version is a refinement and bug-fix release, not a feature expansion.
 
 ### Notes
-- The video workflow uses a 60 fps encoding target. The recorded metadata is checked with `ffprobe`; actual rendering smoothness depends on the virtual runner.
+- The GIF workflow records the real desktop UI in landscape format. GIF previews are optimized for README display.
 - Cloud remains local-first. Remote sync, hosted accounts, billing and subscriptions are not included.
 
 ## [0.4.1] - 2026-12-25

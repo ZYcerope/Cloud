@@ -1,8 +1,10 @@
 use std::{
+    collections::HashMap,
     env,
     io::Cursor,
     path::{Component, Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{Mutex as StdMutex, OnceLock},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use cloud_catalog::{
@@ -68,7 +70,10 @@ impl Section {
 
 #[derive(Debug, Clone)]
 enum Message {
-    FilesLoaded(Result<LoadedData, String>),
+    FilesLoaded(u64, bool, Result<LoadedData, String>),
+    SearchDebounced(u64),
+    InitialScan,
+    InitialScanFinished(Result<(cloud_catalog::ScanSummary, CatalogStats), String>),
     SectionChanged(Section),
     SearchChanged(String),
     NewFolderNameChanged(String),
@@ -119,6 +124,13 @@ struct App {
     snapshots: Vec<SnapshotEntry>,
     loading: bool,
     status: String,
+    load_generation: u64,
+    search_revision: u64,
+    scan_in_progress: bool,
+    initial_scan_started: bool,
+    initial_scan_pending: bool,
+    duplicate_cache: Vec<CatalogEntry>,
+    duplicate_cache_truncated: bool,
 }
 
 impl App {
@@ -156,24 +168,45 @@ impl App {
             snapshots: Vec::new(),
             loading: initially_loading,
             status: initial_status,
+            load_generation: 0,
+            search_revision: 0,
+            scan_in_progress: false,
+            initial_scan_started: false,
+            initial_scan_pending: false,
+            duplicate_cache: Vec::new(),
+            duplicate_cache_truncated: false,
         };
-        let task = app.refresh_task(true);
+        let mut app = app;
+        // Reuse the last committed catalog on startup. Full reconciliation is explicit
+        // (Refresh), so opening the app never waits for a complete filesystem walk.
+        let task = app.refresh_task(false);
         (app, task)
     }
 
-    fn refresh_task(&self, scan: bool) -> Task<Message> {
+    fn refresh_task(&mut self, scan: bool) -> Task<Message> {
+        if scan && self.scan_in_progress {
+            return Task::none();
+        }
+        if scan {
+            self.scan_in_progress = true;
+        }
+        self.load_generation = self.load_generation.wrapping_add(1);
+        let generation = self.load_generation;
         let Some(catalog) = self.catalog.clone() else {
+            if scan {
+                self.scan_in_progress = false;
+            }
             return Task::none();
         };
         if self.section == Section::Trash {
             Task::perform(
-                load_trash(catalog, self.vault_root.clone(), self.search.clone()),
-                Message::FilesLoaded,
+                load_trash(catalog, self.vault_root.clone(), self.search.clone(), scan),
+                move |result| Message::FilesLoaded(generation, scan, result),
             )
         } else if self.section == Section::Duplicates {
             Task::perform(
                 load_duplicates(catalog, self.vault_root.clone(), self.search.clone(), scan),
-                Message::FilesLoaded,
+                move |result| Message::FilesLoaded(generation, scan, result),
             )
         } else {
             Task::perform(
@@ -185,17 +218,32 @@ impl App {
                     self.section,
                     scan,
                 ),
-                Message::FilesLoaded,
+                move |result| Message::FilesLoaded(generation, scan, result),
             )
         }
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::FilesLoaded(result) => {
+            Message::FilesLoaded(generation, did_scan, result) => {
+                if did_scan {
+                    self.scan_in_progress = false;
+                }
+                if generation != self.load_generation {
+                    return Task::none();
+                }
+                let should_schedule_initial_scan = !self.initial_scan_started && result.is_ok();
+                if should_schedule_initial_scan {
+                    self.initial_scan_started = true;
+                    self.initial_scan_pending = true;
+                }
                 self.loading = false;
                 match result {
                     Ok(data) => {
+                        if self.section == Section::Duplicates {
+                            self.duplicate_cache = data.listing.entries.clone();
+                            self.duplicate_cache_truncated = data.listing.truncated;
+                        }
                         self.listing = data.listing;
                         self.stats = data.stats;
                         self.status = match data.scan_summary {
@@ -220,24 +268,132 @@ impl App {
                     }
                     Err(error) => self.status = error,
                 }
+                if should_schedule_initial_scan {
+                    return Task::perform(
+                        async {
+                            tokio::time::sleep(Duration::from_millis(700)).await;
+                        },
+                        |_| Message::InitialScan,
+                    );
+                }
                 Task::none()
             }
+            Message::InitialScan => {
+                if !self.initial_scan_pending || self.scan_in_progress {
+                    return Task::none();
+                }
+                self.initial_scan_pending = false;
+                self.scan_in_progress = true;
+                self.status = String::from("Updating your local index in the background…");
+                let Some(catalog) = self.catalog.clone() else {
+                    self.scan_in_progress = false;
+                    self.loading = false;
+                    return Task::none();
+                };
+                let root = self.vault_root.clone();
+                Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            let summary = catalog
+                                .scan_root(&root)
+                                .map_err(|error| error.to_string())?;
+                            let stats = catalog.stats().map_err(|error| error.to_string())?;
+                            Ok::<_, String>((summary, stats))
+                        })
+                        .await
+                        .map_err(|error| error.to_string())?
+                    },
+                    Message::InitialScanFinished,
+                )
+            }
+            Message::InitialScanFinished(result) => {
+                self.scan_in_progress = false;
+                self.loading = false;
+                match result {
+                    Ok((summary, stats)) => {
+                        self.stats = stats;
+                        self.status = format!(
+                            "Local index refreshed · {} items checked",
+                            summary.indexed_entries
+                        );
+                        if self.section == Section::Duplicates {
+                            Task::none()
+                        } else {
+                            self.refresh_task(false)
+                        }
+                    }
+                    Err(error) => {
+                        self.status = format!("Local index refresh failed: {error}");
+                        Task::none()
+                    }
+                }
+            }
             Message::SectionChanged(section) => {
+                self.load_generation = self.load_generation.wrapping_add(1);
+                self.search_revision = self.search_revision.wrapping_add(1);
                 self.section = section;
                 self.selected = None;
                 self.preview.clear();
                 self.thumbnail = None;
                 self.snapshots.clear();
-                self.loading = true;
-                self.refresh_task(false)
+                if self.section == Section::Duplicates {
+                    self.listing = CatalogListing {
+                        entries: self.duplicate_cache.clone(),
+                        truncated: self.duplicate_cache_truncated,
+                    };
+                    self.loading = false;
+                    self.status = if self.duplicate_cache.is_empty() {
+                        String::from("Run Scan again to detect exact duplicate content.")
+                    } else {
+                        String::from("Showing the last duplicate scan. Select Scan again to refresh it.")
+                    };
+                    Task::none()
+                } else {
+                    self.loading = true;
+                    self.refresh_task(false)
+                }
             }
             Message::SearchChanged(search) => {
                 self.search = search;
+                self.load_generation = self.load_generation.wrapping_add(1);
+                self.search_revision = self.search_revision.wrapping_add(1);
                 self.selected = None;
                 self.preview.clear();
                 self.snapshots.clear();
-                self.loading = true;
-                self.refresh_task(false)
+                let revision = self.search_revision;
+                Task::perform(
+                    async move {
+                        tokio::time::sleep(Duration::from_millis(180)).await;
+                        revision
+                    },
+                    Message::SearchDebounced,
+                )
+            }
+            Message::SearchDebounced(revision) => {
+                if revision != self.search_revision {
+                    return Task::none();
+                }
+                if self.section == Section::Duplicates {
+                    let query = self.search.trim().to_lowercase();
+                    self.listing.entries = self
+                        .duplicate_cache
+                        .iter()
+                        .filter(|entry| {
+                            query.is_empty() || entry.name.to_lowercase().contains(&query)
+                        })
+                        .cloned()
+                        .collect();
+                    self.listing.truncated = query.is_empty() && self.duplicate_cache_truncated;
+                    self.loading = false;
+                    self.status = format!(
+                        "Showing {} cached duplicate match(es).",
+                        self.listing.entries.len()
+                    );
+                    Task::none()
+                } else {
+                    self.loading = true;
+                    self.refresh_task(false)
+                }
             }
             Message::NewFolderNameChanged(name) => {
                 self.new_folder_name = name;
@@ -293,6 +449,8 @@ impl App {
                     return Task::none();
                 };
                 self.loading = true;
+                self.load_generation = self.load_generation.wrapping_add(1);
+                let generation = self.load_generation;
                 let root = self.vault_root.clone();
                 let directory = self.current_dir.clone();
                 let search = self.search.clone();
@@ -308,10 +466,11 @@ impl App {
                         .await
                         .map_err(|error| error.to_string())?
                     },
-                    Message::FilesLoaded,
+                    move |result| Message::FilesLoaded(generation, false, result),
                 )
             }
             Message::EnterDirectory(path) => {
+                self.search_revision = self.search_revision.wrapping_add(1);
                 self.current_dir = PathBuf::from(path);
                 self.section = Section::AllFiles;
                 self.selected = None;
@@ -320,6 +479,7 @@ impl App {
                 self.refresh_task(false)
             }
             Message::NavigateTo(path) => {
+                self.search_revision = self.search_revision.wrapping_add(1);
                 self.current_dir = path;
                 self.section = Section::AllFiles;
                 self.selected = None;
@@ -327,6 +487,7 @@ impl App {
                 self.refresh_task(false)
             }
             Message::NavigateRoot => {
+                self.search_revision = self.search_revision.wrapping_add(1);
                 self.current_dir.clear();
                 self.section = Section::AllFiles;
                 self.selected = None;
@@ -335,12 +496,20 @@ impl App {
                 self.refresh_task(false)
             }
             Message::NavigateUp => {
+                self.search_revision = self.search_revision.wrapping_add(1);
                 self.current_dir.pop();
                 self.selected = None;
                 self.loading = true;
                 self.refresh_task(false)
             }
             Message::Refresh => {
+                self.search_revision = self.search_revision.wrapping_add(1);
+                if self.scan_in_progress {
+                    self.status = String::from("A local index scan is already running.");
+                    return Task::none();
+                }
+                self.initial_scan_pending = false;
+                self.initial_scan_started = true;
                 self.loading = true;
                 self.status = String::from("Checking local files…");
                 self.refresh_task(true)
@@ -365,7 +534,7 @@ impl App {
                 let root = self.vault_root.clone();
                 let directory = self.current_dir.clone();
                 Task::perform(
-                    import_files(root, directory, files),
+                    import_files(root, directory, files, self.catalog.clone()),
                     Message::ImportFinished,
                 )
             }
@@ -384,7 +553,7 @@ impl App {
                             )
                         };
                         self.loading = true;
-                        self.refresh_task(true)
+                        self.refresh_task(false)
                     }
                     Err(error) => {
                         self.status = error;
@@ -401,16 +570,27 @@ impl App {
                 }
                 self.loading = true;
                 let root = self.vault_root.clone();
+                let index_root = root.clone();
+                let catalog = self.catalog.clone();
                 let destination = self.current_dir.join(name);
+                let index_path = normalize_path(&destination);
                 Task::perform(
                     async move {
                         let vault = LocalVault::open(root)
                             .await
                             .map_err(|error| error.to_string())?;
                         vault
-                            .create_directory(destination)
+                            .create_directory(&destination)
                             .await
                             .map_err(|error| error.to_string())?;
+                        if let Some(catalog) = catalog {
+                            tokio::task::spawn_blocking(move || {
+                                catalog.upsert_path(&index_root, &index_path)
+                                    .map_err(|error| error.to_string())
+                            })
+                            .await
+                            .map_err(|error| error.to_string())??;
+                        }
                         Ok::<_, String>(String::from("Folder created."))
                     },
                     Message::OperationFinished,
@@ -472,6 +652,7 @@ impl App {
                     return Task::none();
                 };
                 let root = self.vault_root.clone();
+                let catalog = self.catalog.clone();
                 let in_trash = self.section == Section::Trash;
                 self.confirm_delete = false;
                 self.loading = true;
@@ -491,6 +672,14 @@ impl App {
                                 .move_to_trash(&path)
                                 .await
                                 .map_err(|error| error.to_string())?;
+                            if let Some(catalog) = catalog {
+                                tokio::task::spawn_blocking(move || {
+                                    catalog.remove_prefix(&path)
+                                        .map_err(|error| error.to_string())
+                                })
+                                .await
+                                .map_err(|error| error.to_string())??;
+                            }
                             Ok::<_, String>(String::from("Moved to Recently Deleted."))
                         }
                     },
@@ -502,6 +691,12 @@ impl App {
                     return Task::none();
                 };
                 let root = self.vault_root.clone();
+                let index_root = root.clone();
+                let catalog = self.catalog.clone();
+                let original_path = self.listing.entries.iter()
+                    .find(|entry| entry.relative_path == id)
+                    .map(|entry| entry.parent_path.clone())
+                    .unwrap_or_default();
                 self.loading = true;
                 Task::perform(
                     async move {
@@ -512,6 +707,15 @@ impl App {
                             .restore_from_trash(&id)
                             .await
                             .map_err(|error| error.to_string())?;
+                        if let Some(catalog) = catalog {
+                            tokio::task::spawn_blocking(move || {
+                                catalog
+                                    .upsert_subtree(&index_root, &original_path)
+                                    .map_err(|error| error.to_string())
+                            })
+                            .await
+                            .map_err(|error| error.to_string())??;
+                        }
                         Ok::<_, String>(String::from("Item restored to its original location."))
                     },
                     Message::OperationFinished,
@@ -539,6 +743,9 @@ impl App {
             }
             Message::RestoreSnapshot(id) => {
                 let root = self.vault_root.clone();
+                let index_root = root.clone();
+                let catalog = self.catalog.clone();
+                let selected_path = self.selected.clone().unwrap_or_default();
                 self.loading = true;
                 Task::perform(
                     async move {
@@ -549,6 +756,14 @@ impl App {
                             .restore_snapshot(&id)
                             .await
                             .map_err(|error| error.to_string())?;
+                        if let Some(catalog) = catalog {
+                            tokio::task::spawn_blocking(move || {
+                                catalog.upsert_path(&index_root, &selected_path)
+                                    .map_err(|error| error.to_string())
+                            })
+                            .await
+                            .map_err(|error| error.to_string())??;
+                        }
                         Ok::<_, String>(String::from(
                             "Snapshot restored. The previous file version was preserved.",
                         ))
@@ -573,7 +788,7 @@ impl App {
                 self.rename_name.clear();
                 self.new_folder_name.clear();
                 self.loading = true;
-                self.refresh_task(true)
+                self.refresh_task(false)
             }
         }
     }
@@ -591,13 +806,7 @@ impl App {
     fn sidebar(&self) -> Element<'_, Message> {
         let nav_button =
             |label: &'static str, icon_name: &'static str, section: Section, active: bool| {
-                let icon = container(phosphor_icon(icon_name, 21.0))
-                    .padding(7)
-                    .style(move |_| {
-                        container::Style::default()
-                            .background(icon_tile_color(icon_name))
-                            .border(Border::default().rounded(10.0))
-                    });
+                let icon = phosphor_icon(icon_name, 21.0);
 
                 button(
                     row![
@@ -1453,11 +1662,23 @@ impl App {
     }
 }
 
-async fn load_trash(catalog: Catalog, root: PathBuf, search: String) -> Result<LoadedData, String> {
-    let stats =
-        tokio::task::spawn_blocking(move || catalog.stats().map_err(|error| error.to_string()))
-            .await
-            .map_err(|error| error.to_string())??;
+async fn load_trash(
+    catalog: Catalog,
+    root: PathBuf,
+    search: String,
+    scan: bool,
+) -> Result<LoadedData, String> {
+    let scan_root = root.clone();
+    let stats = tokio::task::spawn_blocking(move || {
+        if scan {
+            catalog
+                .scan_root(&scan_root)
+                .map_err(|error| error.to_string())?;
+        }
+        catalog.stats().map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())??;
 
     let vault = LocalVault::open(root.clone())
         .await
@@ -1549,12 +1770,15 @@ async fn import_files(
     root: PathBuf,
     directory: PathBuf,
     sources: Vec<PathBuf>,
+    catalog: Option<Catalog>,
 ) -> Result<(usize, Vec<String>), String> {
+    let index_root = root.clone();
     let vault = LocalVault::open(root)
         .await
         .map_err(|error| error.to_string())?;
     let mut imported = 0usize;
     let mut skipped = Vec::new();
+    let mut imported_paths = Vec::new();
 
     for source in sources {
         let Some(name) = source.file_name() else {
@@ -1562,9 +1786,28 @@ async fn import_files(
             continue;
         };
         let destination = directory.join(name);
+        let relative_path = normalize_path(&destination);
         match vault.import_file(&source, destination).await {
-            Ok(()) => imported += 1,
+            Ok(()) => {
+                imported += 1;
+                imported_paths.push(relative_path);
+            }
             Err(error) => skipped.push(format!("{} ({error})", name.to_string_lossy())),
+        }
+    }
+
+    if imported > 0 {
+        if let Some(catalog) = catalog {
+            tokio::task::spawn_blocking(move || {
+                for relative_path in imported_paths {
+                    catalog
+                        .upsert_path(&index_root, &relative_path)
+                        .map_err(|error| error.to_string())?;
+                }
+                Ok::<_, String>(())
+            })
+            .await
+            .map_err(|error| error.to_string())??;
         }
     }
 
@@ -1928,40 +2171,86 @@ fn valid_item_name(name: &str) -> bool {
         && !name.contains('\0')
 }
 
-fn icon_tile_color(kind: &str) -> Color {
-    match kind {
-        "all" => Color::from_rgb8(236, 244, 255),
-        "recent" => Color::from_rgb8(248, 250, 252),
-        "favorite" => Color::from_rgb8(255, 247, 237),
-        "images" => Color::from_rgb8(236, 253, 245),
-        "documents" => Color::from_rgb8(240, 249, 255),
-        "media" => Color::from_rgb8(245, 243, 255),
-        "duplicates" => Color::from_rgb8(248, 250, 252),
-        "trash" => Color::from_rgb8(255, 241, 242),
-        _ => Color::from_rgb8(236, 244, 255),
+fn cached_svg_handle(
+    key: &str,
+    create: impl FnOnce() -> Vec<u8>,
+) -> iced::widget::svg::Handle {
+    static CACHE: OnceLock<StdMutex<HashMap<String, iced::widget::svg::Handle>>> =
+        OnceLock::new();
+    let cache = CACHE.get_or_init(|| StdMutex::new(HashMap::new()));
+    let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(handle) = cache.get(key) {
+        return handle.clone();
     }
+    let handle = iced::widget::svg::Handle::from_memory(create());
+    cache.insert(key.to_owned(), handle.clone());
+    handle
 }
 
 fn phosphor_icon(kind: &str, size: f32) -> Element<'static, Message> {
     let (bytes, tint): (&[u8], [u8; 3]) = match kind {
-        "all" => (include_bytes!("../../../assets/phosphor-duotone/squares-four-duotone.svg"), [37, 99, 235]),
-        "recent" => (include_bytes!("../../../assets/phosphor-duotone/clock-counter-clockwise-duotone.svg"), [100, 116, 139]),
-        "favorite" | "star" => (include_bytes!("../../../assets/phosphor-duotone/star-duotone.svg"), [217, 119, 6]),
-        "images" => (include_bytes!("../../../assets/phosphor-duotone/image-duotone.svg"), [5, 150, 105]),
-        "documents" => (include_bytes!("../../../assets/phosphor-duotone/file-text-duotone.svg"), [14, 165, 233]),
-        "media" => (include_bytes!("../../../assets/phosphor-duotone/video-camera-duotone.svg"), [139, 92, 246]),
-        "duplicates" => (include_bytes!("../../../assets/phosphor-duotone/copy-duotone.svg"), [100, 116, 139]),
-        "trash" => (include_bytes!("../../../assets/phosphor-duotone/trash-duotone.svg"), [225, 29, 72]),
-        "folder" => (include_bytes!("../../../assets/phosphor-duotone/folder-duotone.svg"), [59, 130, 246]),
-        "search" => (include_bytes!("../../../assets/phosphor-duotone/magnifying-glass-duotone.svg"), [100, 116, 139]),
-        "refresh" => (include_bytes!("../../../assets/phosphor-duotone/arrows-clockwise-duotone.svg"), [100, 116, 139]),
-        "upload" => (include_bytes!("../../../assets/phosphor-duotone/cloud-arrow-up-duotone.svg"), [37, 99, 235]),
-        _ => (include_bytes!("../../../assets/phosphor-duotone/folder-duotone.svg"), [59, 130, 246]),
+        "all" => (
+            include_bytes!("../../../assets/phosphor-duotone/squares-four-duotone.svg"),
+            [37, 99, 235],
+        ),
+        "recent" => (
+            include_bytes!("../../../assets/phosphor-duotone/clock-counter-clockwise-duotone.svg"),
+            [100, 116, 139],
+        ),
+        "favorite" | "star" => (
+            include_bytes!("../../../assets/phosphor-duotone/star-duotone.svg"),
+            [217, 119, 6],
+        ),
+        "images" => (
+            include_bytes!("../../../assets/phosphor-duotone/image-duotone.svg"),
+            [5, 150, 105],
+        ),
+        "documents" => (
+            include_bytes!("../../../assets/phosphor-duotone/file-text-duotone.svg"),
+            [14, 165, 233],
+        ),
+        "media" => (
+            include_bytes!("../../../assets/phosphor-duotone/video-camera-duotone.svg"),
+            [139, 92, 246],
+        ),
+        "duplicates" => (
+            include_bytes!("../../../assets/phosphor-duotone/copy-duotone.svg"),
+            [100, 116, 139],
+        ),
+        "trash" => (
+            include_bytes!("../../../assets/phosphor-duotone/trash-duotone.svg"),
+            [225, 29, 72],
+        ),
+        "folder" => (
+            include_bytes!("../../../assets/phosphor-duotone/folder-duotone.svg"),
+            [59, 130, 246],
+        ),
+        "search" => (
+            include_bytes!("../../../assets/phosphor-duotone/magnifying-glass-duotone.svg"),
+            [100, 116, 139],
+        ),
+        "refresh" => (
+            include_bytes!("../../../assets/phosphor-duotone/arrows-clockwise-duotone.svg"),
+            [100, 116, 139],
+        ),
+        "upload" => (
+            include_bytes!("../../../assets/phosphor-duotone/cloud-arrow-up-duotone.svg"),
+            [37, 99, 235],
+        ),
+        _ => (
+            include_bytes!("../../../assets/phosphor-duotone/folder-duotone.svg"),
+            [59, 130, 246],
+        ),
     };
-    let hex = format!("#{:02X}{:02X}{:02X}", tint[0], tint[1], tint[2]);
-    let mut svg = String::from_utf8_lossy(bytes).into_owned();
-    svg = svg.replace("fill=\"currentColor\"", &format!("fill=\"{hex}\""));
-    iced::widget::svg(iced::widget::svg::Handle::from_memory(svg.into_bytes()))
+
+    let handle = cached_svg_handle(&format!("phosphor:{kind}:{size}"), || {
+        let hex = format!("#{:02X}{:02X}{:02X}", tint[0], tint[1], tint[2]);
+        let mut svg = String::from_utf8_lossy(bytes).into_owned();
+        svg = svg.replace("fill=\"currentColor\"", &format!("fill=\"{hex}\""));
+        svg.into_bytes()
+    });
+
+    iced::widget::svg(handle)
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .into()
@@ -2041,16 +2330,18 @@ fn file_icon(entry: &CatalogEntry, size: f32) -> Element<'static, Message> {
         }
     };
 
-    let svg_data = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{start}"/><stop offset="1" stop-color="{end}"/></linearGradient><linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".3"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs><rect x="1" y="1" width="62" height="62" rx="17" fill="url(#g)"/><path d="M18 2h28c9 0 16 7 16 16v3H2v-3C2 9 9 2 18 2Z" fill="url(#gloss)"/>{artwork}<text x="32" y="58" text-anchor="middle" font-family="Inter,Segoe UI,sans-serif" font-size="5.8" font-weight="700" letter-spacing=".5" fill="#FFFFFF" opacity=".9">{label}</text></svg>"##
-    );
+    let cache_key = format!("file:{label}:{start}:{end}");
+    let handle = cached_svg_handle(&cache_key, || {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{start}"/><stop offset="1" stop-color="{end}"/></linearGradient><linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".3"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs><rect x="1" y="1" width="62" height="62" rx="17" fill="url(#g)"/><path d="M18 2h28c9 0 16 7 16 16v3H2v-3C2 9 9 2 18 2Z" fill="url(#gloss)"/>{artwork}<text x="32" y="58" text-anchor="middle" font-family="Inter,Segoe UI,sans-serif" font-size="5.8" font-weight="700" letter-spacing=".5" fill="#FFFFFF" opacity=".9">{label}</text></svg>"##
+        )
+        .into_bytes()
+    });
 
-    iced::widget::svg(iced::widget::svg::Handle::from_memory(
-        svg_data.into_bytes(),
-    ))
-    .width(Length::Fixed(size))
-    .height(Length::Fixed(size))
-    .into()
+    iced::widget::svg(handle)
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .into()
 }
 
 fn card_style(_: &Theme) -> container::Style {
