@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.2.0] - 2026-12-25
+
+### Added
+- Replaced the hard-coded preview file list with a real local-vault browser.
+- Added bounded directory enumeration with folders sorted before files.
+- Added native multi-file import using streamed, atomic writes.
+- Added folder creation, file rename and safe file/empty-folder deletion.
+- Added current-folder search, breadcrumbs and a file details panel.
+- Added cross-platform per-user vault directory defaults.
+- Added storage tests for listing, folder operations and overwrite protection.
+
+### Changed
+- Upgraded the desktop from a visual prototype to a usable local-drive milestone.
+- Made the sync status explicit: remote synchronization is not connected.
+- Updated project documentation and the milestone roadmap.
+
+### Security
+- Directory enumeration skips symlinks.
+- Imports reject overwrites and use the atomic streaming write path.
+- Non-empty folders are not recursively deleted.
+
+### Limitations
+- No hosted account system, remote object storage, multi-device synchronization, sharing, version history or end-to-end encryption.
+- No production installer or signed auto-updater.
+
 ## [0.1.2] - 2026-12-25
 
 ### Updated
