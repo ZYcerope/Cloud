@@ -19,7 +19,8 @@ use rfd::AsyncFileDialog;
 fn main() -> iced::Result {
     iced::application(App::boot, App::update, App::view)
         .title(|_| String::from("Cloud"))
-        .window_size((1360.0, 860.0))
+        .window_size((1480.0, 920.0))
+        .default_font(iced::font::Font::with_name("Inter"))
         .theme(|_| Theme::Light)
         .run()
 }
@@ -29,6 +30,7 @@ enum Section {
     AllFiles,
     Recents,
     Favorites,
+    Trash,
 }
 
 impl Section {
@@ -37,6 +39,7 @@ impl Section {
             Self::AllFiles => "All Files",
             Self::Recents => "Recents",
             Self::Favorites => "Favorites",
+            Self::Trash => "Recently Deleted",
         }
     }
 
@@ -45,6 +48,7 @@ impl Section {
             Self::AllFiles => CatalogView::All,
             Self::Recents => CatalogView::Recent,
             Self::Favorites => CatalogView::Favorites,
+            Self::Trash => CatalogView::All,
         }
     }
 }
@@ -70,6 +74,7 @@ enum Message {
     RenameSelected,
     RequestDelete,
     ConfirmDelete,
+    RestoreSelected,
     CancelDelete,
     OperationFinished(Result<String, String>),
     RecentRecorded,
@@ -136,17 +141,24 @@ impl App {
         let Some(catalog) = self.catalog.clone() else {
             return Task::none();
         };
-        Task::perform(
-            load_catalog(
-                catalog,
-                self.vault_root.clone(),
-                self.current_dir.clone(),
-                self.search.clone(),
-                self.section,
-                scan,
-            ),
-            Message::FilesLoaded,
-        )
+        if self.section == Section::Trash {
+            Task::perform(
+                load_trash(catalog, self.vault_root.clone(), self.search.clone()),
+                Message::FilesLoaded,
+            )
+        } else {
+            Task::perform(
+                load_catalog(
+                    catalog,
+                    self.vault_root.clone(),
+                    self.current_dir.clone(),
+                    self.search.clone(),
+                    self.section,
+                    scan,
+                ),
+                Message::FilesLoaded,
+            )
+        }
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -201,7 +213,7 @@ impl App {
                 self.selected = Some(path.clone());
                 if let Some(entry) = self.listing.entries.iter().find(|entry| entry.relative_path == path) {
                     self.rename_name = entry.name.clone();
-                    if !entry.is_directory {
+                    if !entry.is_directory && self.section != Section::Trash {
                         if let Some(catalog) = self.catalog.clone() {
                             return Task::perform(
                                 async move {
@@ -409,6 +421,7 @@ impl App {
                     return Task::none();
                 };
                 let root = self.vault_root.clone();
+                let in_trash = self.section == Section::Trash;
                 self.confirm_delete = false;
                 self.loading = true;
                 Task::perform(
@@ -416,8 +429,39 @@ impl App {
                         let vault = LocalVault::open(root)
                             .await
                             .map_err(|error| error.to_string())?;
-                        vault.remove(path).await.map_err(|error| error.to_string())?;
-                        Ok::<_, String>(String::from("Item deleted."))
+                        if in_trash {
+                            vault
+                                .remove_from_trash(&path)
+                                .await
+                                .map_err(|error| error.to_string())?;
+                            Ok::<_, String>(String::from("Permanently deleted."))
+                        } else {
+                            vault
+                                .move_to_trash(&path)
+                                .await
+                                .map_err(|error| error.to_string())?;
+                            Ok::<_, String>(String::from("Moved to Recently Deleted."))
+                        }
+                    },
+                    Message::OperationFinished,
+                )
+            }
+            Message::RestoreSelected => {
+                let Some(id) = self.selected.clone() else {
+                    return Task::none();
+                };
+                let root = self.vault_root.clone();
+                self.loading = true;
+                Task::perform(
+                    async move {
+                        let vault = LocalVault::open(root)
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        vault
+                            .restore_from_trash(&id)
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        Ok::<_, String>(String::from("Item restored to its original location."))
                     },
                     Message::OperationFinished,
                 )
@@ -448,108 +492,151 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill)
             .style(|_| {
-                container::Style::default().background(Color::from_rgb8(247, 248, 250))
+                container::Style::default().background(Color::WHITE)
             })
             .into()
     }
 
     fn sidebar(&self) -> Element<'_, Message> {
-        let nav_button = |label: &'static str, symbol: &'static str, section: Section, active: bool| {
-            button(row![text(symbol).size(16), text(label).size(13)].spacing(12))
-                .width(Length::Fill)
-                .style(if active { button::secondary } else { button::text })
-                .on_press(Message::SectionChanged(section))
+        let nav_button = |label: &'static str,
+                          symbol: &'static str,
+                          tint: Color,
+                          tile: Color,
+                          section: Section,
+                          active: bool| {
+            let icon = container(text(symbol).size(16).color(tint))
+                .padding(7)
+                .style(move |_| {
+                    container::Style::default()
+                        .background(tile)
+                        .border(Border::default().rounded(10.0))
+                });
+
+            button(
+                row![icon, text(label).size(13).color(Color::from_rgb8(48, 55, 66))]
+                    .spacing(11)
+                    .align_y(Alignment::Center),
+            )
+            .width(Length::Fill)
+            .padding([7, 9])
+            .style(if active { button::secondary } else { button::text })
+            .on_press(Message::SectionChanged(section))
         };
 
         let storage_card = container(
             column![
-                text("ON THIS DEVICE")
-                    .size(10)
-                    .color(Color::from_rgb8(121, 128, 139)),
+                row![
+                    text("LOCAL STORAGE")
+                        .size(10)
+                        .color(Color::from_rgb8(119, 130, 147)),
+                    Space::new().width(Length::Fill),
+                    text("●")
+                        .size(9)
+                        .color(Color::from_rgb8(36, 190, 130)),
+                ]
+                .align_y(Alignment::Center),
                 text(format_size(self.stats.used_bytes))
-                    .size(23)
-                    .color(Color::from_rgb8(30, 35, 43)),
+                    .size(25)
+                    .color(Color::from_rgb8(27, 42, 65)),
                 text(format!(
-                    "{} files · {} folders",
+                    "{} files  ·  {} folders",
                     self.stats.file_count, self.stats.folder_count
                 ))
                 .size(11)
-                .color(Color::from_rgb8(110, 117, 128)),
-                text("Available offline")
-                    .size(10)
-                    .color(Color::from_rgb8(140, 146, 156)),
+                .color(Color::from_rgb8(111, 124, 143)),
+                container(text("Available on this device").size(10).color(Color::from_rgb8(33, 116, 208)))
+                    .padding([5, 8])
+                    .style(|_| {
+                        container::Style::default()
+                            .background(Color::from_rgb8(235, 245, 255))
+                            .border(Border::default().rounded(8.0))
+                    }),
             ]
-            .spacing(8),
+            .spacing(9),
         )
         .padding(14)
         .width(Length::Fill)
         .style(card_style);
 
+        let brand_icon = iced::widget::svg(iced::widget::svg::Handle::from_memory(
+            include_bytes!("../../../assets/brand/cloud-mark.svg").to_vec(),
+        ))
+        .width(Length::Fixed(44.0))
+        .height(Length::Fixed(44.0));
+
         container(
             column![
                 row![
-                    container(text("C").size(18).color(Color::WHITE))
-                        .padding([7, 11])
-                        .style(|_| {
-                            container::Style::default()
-                                .background(Color::from_rgb8(0, 122, 255))
-                                .border(Border::default().rounded(10.0))
-                        }),
+                    brand_icon,
                     column![
-                        text("Cloud").size(21).color(Color::from_rgb8(25, 30, 38)),
-                        text("PERSONAL DRIVE")
+                        text("Cloud").size(22).color(Color::from_rgb8(28, 40, 61)),
+                        text("YOUR PERSONAL DRIVE")
                             .size(9)
-                            .color(Color::from_rgb8(129, 136, 147)),
+                            .color(Color::from_rgb8(132, 145, 163)),
                     ]
-                    .spacing(1),
+                    .spacing(2),
                 ]
                 .align_y(Alignment::Center)
-                .spacing(10),
+                .spacing(11),
                 rule::horizontal(1),
                 text("LIBRARY")
                     .size(10)
-                    .color(Color::from_rgb8(133, 140, 150)),
+                    .color(Color::from_rgb8(139, 150, 166)),
                 nav_button(
                     "All Files",
                     "▦",
+                    Color::from_rgb8(37, 119, 230),
+                    Color::from_rgb8(231, 242, 255),
                     Section::AllFiles,
                     self.section == Section::AllFiles,
                 ),
                 nav_button(
                     "Recents",
                     "◷",
+                    Color::from_rgb8(210, 127, 36),
+                    Color::from_rgb8(255, 244, 224),
                     Section::Recents,
                     self.section == Section::Recents,
                 ),
                 nav_button(
                     "Favorites",
-                    "☆",
+                    "★",
+                    Color::from_rgb8(206, 148, 28),
+                    Color::from_rgb8(255, 247, 220),
                     Section::Favorites,
                     self.section == Section::Favorites,
+                ),
+                nav_button(
+                    "Recently Deleted",
+                    "▤",
+                    Color::from_rgb8(218, 82, 101),
+                    Color::from_rgb8(255, 235, 239),
+                    Section::Trash,
+                    self.section == Section::Trash,
                 ),
                 Space::new().height(Length::Fill),
                 text("STORAGE")
                     .size(10)
-                    .color(Color::from_rgb8(133, 140, 150)),
+                    .color(Color::from_rgb8(139, 150, 166)),
                 storage_card,
-                text("Remote sync is not connected.")
+                text("Local-first · No remote sync yet")
                     .size(10)
-                    .color(Color::from_rgb8(151, 157, 166)),
-                text("Cloud Desktop · 0.3.0")
+                    .color(Color::from_rgb8(151, 160, 175)),
+                text("Cloud Desktop · 0.4.0")
                     .size(10)
-                    .color(Color::from_rgb8(151, 157, 166)),
+                    .color(Color::from_rgb8(151, 160, 175)),
             ]
             .spacing(12)
-            .padding([24, 18]),
+            .padding([22, 17]),
         )
-        .width(Length::Fixed(238.0))
+        .width(Length::Fixed(252.0))
         .height(Length::Fill)
         .style(|_| {
             container::Style::default()
                 .background(Color::WHITE)
                 .border(
                     Border::default()
-                        .color(Color::from_rgb8(232, 234, 238))
+                        .color(Color::from_rgb8(236, 240, 246))
                         .width(1.0),
                 )
         })
@@ -569,33 +656,46 @@ impl App {
         let subtitle = match self.section {
             Section::AllFiles if self.search.trim().is_empty() => location,
             Section::AllFiles => String::from("Search across your Cloud Drive"),
-            Section::Recents => String::from("Files you opened recently"),
-            Section::Favorites => String::from("Your starred files and folders"),
+            Section::Recents => String::from("Your recently opened files"),
+            Section::Favorites => String::from("The files and folders you have starred"),
+            Section::Trash => String::from("Restore items or remove them permanently"),
+        };
+
+        let add_action = if self.section == Section::Trash {
+            Message::SectionChanged(Section::AllFiles)
+        } else {
+            Message::PickFiles
+        };
+        let add_label = if self.section == Section::Trash {
+            "Back to Drive"
+        } else {
+            "＋  Add files"
         };
 
         let header = row![
             column![
                 text(title)
-                    .size(28)
-                    .color(Color::from_rgb8(27, 32, 40)),
+                    .size(29)
+                    .color(Color::from_rgb8(27, 42, 65)),
                 text(subtitle)
                     .size(12)
-                    .color(Color::from_rgb8(130, 137, 147)),
+                    .color(Color::from_rgb8(132, 145, 163)),
             ]
-            .spacing(4),
+            .spacing(5),
             Space::new().width(Length::Fill),
-            text_input("Search your drive", &self.search)
+            text_input("Search files and folders", &self.search)
                 .on_input(Message::SearchChanged)
-                .width(Length::Fixed(245.0)),
-            button(text("Add files").size(12))
+                .width(Length::Fixed(260.0)),
+            button(text(add_label).size(12))
                 .style(button::primary)
-                .on_press(Message::PickFiles),
+                .padding([10, 15])
+                .on_press(add_action),
         ]
         .align_y(Alignment::Center)
         .spacing(12);
 
         let mut breadcrumbs = row![
-            button(text("Cloud").size(12))
+            button(text("Cloud Drive").size(12))
                 .style(button::text)
                 .on_press(Message::NavigateRoot),
         ]
@@ -608,7 +708,7 @@ impl App {
                     accumulated.push(name);
                     let destination = accumulated.clone();
                     breadcrumbs = breadcrumbs
-                        .push(text("/").size(12))
+                        .push(text("›").size(12).color(Color::from_rgb8(164, 174, 189)))
                         .push(
                             button(text(name.to_string_lossy().to_string()).size(12))
                                 .style(button::text)
@@ -618,44 +718,61 @@ impl App {
             }
         }
 
-        let toolbar = row![
-            button(text("←").size(15))
-                .style(button::text)
-                .on_press(Message::NavigateUp)
-                .width(Length::Fixed(34.0)),
-            breadcrumbs,
-            Space::new().width(Length::Fill),
-            text_input("New folder name", &self.new_folder_name)
-                .on_input(Message::NewFolderNameChanged)
-                .width(Length::Fixed(160.0)),
-            button(text("New folder").size(11))
-                .style(button::secondary)
-                .on_press(Message::CreateFolder),
-            button(text("↻").size(15))
-                .style(button::text)
-                .on_press(Message::Refresh),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
+        let folder_tools: Element<'_, Message> = if self.section == Section::Trash {
+            row![
+                text("Items stay here until restored or permanently removed.")
+                    .size(11)
+                    .color(Color::from_rgb8(132, 145, 163)),
+                Space::new().width(Length::Fill),
+                button(text("↻").size(15))
+                    .style(button::text)
+                    .on_press(Message::Refresh),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            row![
+                button(text("‹").size(17))
+                    .style(button::text)
+                    .on_press(Message::NavigateUp)
+                    .width(Length::Fixed(32.0)),
+                breadcrumbs,
+                Space::new().width(Length::Fill),
+                text_input("New folder name", &self.new_folder_name)
+                    .on_input(Message::NewFolderNameChanged)
+                    .width(Length::Fixed(165.0)),
+                button(text("＋ Folder").size(11))
+                    .style(button::secondary)
+                    .padding([8, 12])
+                    .on_press(Message::CreateFolder),
+                button(text("↻").size(15))
+                    .style(button::text)
+                    .on_press(Message::Refresh),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into()
+        };
 
         let mut file_rows = column![
             row![
                 text("NAME")
                     .size(10)
-                    .color(Color::from_rgb8(143, 149, 158)),
+                    .color(Color::from_rgb8(145, 156, 172)),
                 Space::new().width(Length::Fill),
                 text("MODIFIED")
                     .size(10)
                     .width(Length::Fixed(105.0))
-                    .color(Color::from_rgb8(143, 149, 158)),
+                    .color(Color::from_rgb8(145, 156, 172)),
                 text("SIZE")
                     .size(10)
                     .width(Length::Fixed(78.0))
-                    .color(Color::from_rgb8(143, 149, 158)),
+                    .color(Color::from_rgb8(145, 156, 172)),
                 text("").width(Length::Fixed(30.0)),
             ]
             .spacing(12)
-            .padding([7, 12]),
+            .padding([9, 13]),
         ]
         .spacing(4);
 
@@ -667,41 +784,41 @@ impl App {
             file_rows = file_rows.push(
                 container(
                     column![
-                        Space::new().height(Length::Fixed(24.0)),
+                        Space::new().height(Length::Fixed(26.0)),
                         text(if self.loading {
                             "Loading your library…"
                         } else if self.search.is_empty() {
                             match self.section {
-                                Section::AllFiles => "This folder is empty",
-                                Section::Recents => "Nothing opened recently",
+                                Section::AllFiles => "Your drive is ready",
+                                Section::Recents => "No recent activity yet",
                                 Section::Favorites => "No favorites yet",
+                                Section::Trash => "Recently Deleted is empty",
                             }
                         } else {
                             "No matching items"
                         })
-                        .size(17)
-                        .color(Color::from_rgb8(67, 74, 84)),
-                        text(if self.section == Section::AllFiles {
-                            "Add files or create a folder to get started."
-                        } else {
-                            "Items will appear here as you use your drive."
+                        .size(18)
+                        .color(Color::from_rgb8(58, 73, 94)),
+                        text(match self.section {
+                            Section::Trash => "Deleted items will appear here so you can restore them later.",
+                            _ => "Add files or create a folder to start organizing your library.",
                         })
                         .size(12)
-                        .color(Color::from_rgb8(139, 145, 155)),
-                        Space::new().height(Length::Fixed(24.0)),
+                        .color(Color::from_rgb8(141, 152, 168)),
+                        Space::new().height(Length::Fixed(26.0)),
                     ]
                     .spacing(8)
                     .align_x(Alignment::Center),
                 )
                 .width(Length::Fill)
-                .padding(36),
+                .padding(42),
             );
         }
 
         let table_content = column![
             container(file_rows)
                 .width(Length::Fill)
-                .padding(8),
+                .padding(9),
             if self.listing.truncated {
                 text(format!("Showing the first {MAX_LIST_ENTRIES} items. Refine your search to narrow the list."))
                     .size(10)
@@ -719,23 +836,23 @@ impl App {
         let details = self.details_panel();
         let footer = row![
             text(if self.loading {
-                "Working…"
+                "●  Updating library"
             } else {
                 "●  Local library ready"
             })
             .size(10)
-            .color(Color::from_rgb8(110, 157, 126)),
+            .color(Color::from_rgb8(36, 177, 126)),
             Space::new().width(Length::Fill),
             text(&self.status)
                 .size(10)
-                .color(Color::from_rgb8(132, 139, 149)),
+                .color(Color::from_rgb8(132, 145, 163)),
         ]
         .align_y(Alignment::Center);
 
         container(
             column![
                 header,
-                toolbar,
+                folder_tools,
                 row![
                     scrollable(table).height(Length::Fill).width(Length::Fill),
                     details,
@@ -745,27 +862,23 @@ impl App {
                 footer,
             ]
             .spacing(18)
-            .padding(28)
+            .padding(30)
             .height(Length::Fill),
         )
         .width(Length::Fill)
         .height(Length::Fill)
+        .style(|_| container::Style::default().background(Color::WHITE))
         .into()
     }
 
     fn file_row(&self, entry: &CatalogEntry) -> Element<'_, Message> {
         let is_selected = self.selected.as_deref() == Some(entry.relative_path.as_str());
-        let icon = if entry.is_directory {
-            "▰"
-        } else {
-            file_symbol(&entry.name)
-        };
-        let label = if entry.is_directory {
-            "Folder"
-        } else {
-            file_type_label(&entry.name)
-        };
-        let action = if entry.is_directory && self.section == Section::AllFiles && self.search.is_empty() {
+        let action = if self.section == Section::Trash {
+            Message::SelectEntry(entry.relative_path.clone())
+        } else if entry.is_directory
+            && self.section == Section::AllFiles
+            && self.search.is_empty()
+        {
             Message::EnterDirectory(entry.relative_path.clone())
         } else {
             Message::SelectEntry(entry.relative_path.clone())
@@ -773,24 +886,27 @@ impl App {
 
         let row_button = button(
             row![
-                text(icon)
-                    .size(18)
-                    .width(Length::Fixed(28.0))
-                    .color(Color::from_rgb8(66, 132, 228)),
+                file_icon(entry, 38.0),
                 column![
                     text(entry.name.clone())
                         .size(13)
-                        .color(Color::from_rgb8(38, 43, 51)),
-                    text(label)
-                        .size(10)
-                        .color(Color::from_rgb8(139, 145, 155)),
+                        .color(Color::from_rgb8(43, 57, 77)),
+                    text(if self.section == Section::Trash {
+                        format!("Original: {}", entry.parent_path)
+                    } else if entry.is_directory {
+                        "Folder".to_owned()
+                    } else {
+                        file_type_label(&entry.name).to_owned()
+                    })
+                    .size(10)
+                    .color(Color::from_rgb8(139, 151, 169)),
                 ]
-                .spacing(2),
+                .spacing(3),
                 Space::new().width(Length::Fill),
                 text(relative_modified(entry.modified_unix_ms))
                     .size(11)
                     .width(Length::Fixed(105.0))
-                    .color(Color::from_rgb8(116, 123, 133)),
+                    .color(Color::from_rgb8(116, 130, 149)),
                 text(if entry.is_directory {
                     "—".to_owned()
                 } else {
@@ -798,11 +914,11 @@ impl App {
                 })
                 .size(11)
                 .width(Length::Fixed(78.0))
-                .color(Color::from_rgb8(116, 123, 133)),
+                .color(Color::from_rgb8(116, 130, 149)),
             ]
             .spacing(12)
             .align_y(Alignment::Center)
-            .padding([9, 12]),
+            .padding([8, 12]),
         )
         .width(Length::Fill)
         .style(if is_selected {
@@ -812,23 +928,28 @@ impl App {
         })
         .on_press(action);
 
-        let favorite_button = button(
-            text(if entry.starred { "★" } else { "☆" })
-                .size(17)
-                .color(if entry.starred {
-                    Color::from_rgb8(225, 164, 48)
-                } else {
-                    Color::from_rgb8(160, 166, 175)
-                }),
-        )
-        .style(button::text)
-        .on_press(Message::ToggleFavorite(
-            entry.relative_path.clone(),
-            !entry.starred,
-        ));
+        let trailing = if self.section == Section::Trash {
+            text("↗").size(14).color(Color::from_rgb8(145, 156, 172)).into()
+        } else {
+            button(
+                text(if entry.starred { "★" } else { "☆" })
+                    .size(17)
+                    .color(if entry.starred {
+                        Color::from_rgb8(225, 164, 48)
+                    } else {
+                        Color::from_rgb8(160, 166, 175)
+                    }),
+            )
+            .style(button::text)
+            .on_press(Message::ToggleFavorite(
+                entry.relative_path.clone(),
+                !entry.starred,
+            ))
+            .into()
+        };
 
         container(
-            row![row_button, favorite_button]
+            row![row_button, trailing]
                 .align_y(Alignment::Center)
                 .spacing(4),
         )
@@ -839,6 +960,10 @@ impl App {
     }
 
     fn details_panel(&self) -> Element<'_, Message> {
+        if self.section == Section::Trash {
+            return self.trash_details_panel();
+        }
+
         let selected = self
             .selected
             .as_ref()
@@ -949,6 +1074,139 @@ impl App {
             .style(card_style)
             .into()
     }
+
+    fn trash_details_panel(&self) -> Element<'_, Message> {
+        let selected = self
+            .selected
+            .as_ref()
+            .and_then(|path| self.listing.entries.iter().find(|entry| &entry.relative_path == path));
+
+        let content = if let Some(entry) = selected {
+            column![
+                text("RECENTLY DELETED")
+                    .size(10)
+                    .color(Color::from_rgb8(145, 156, 172)),
+                file_icon(entry, 58.0),
+                text(entry.name.clone())
+                    .size(16)
+                    .color(Color::from_rgb8(43, 57, 77)),
+                text(if entry.is_directory { "Folder" } else { file_type_label(&entry.name) })
+                    .size(11)
+                    .color(Color::from_rgb8(132, 145, 163)),
+                rule::horizontal(1),
+                text("ORIGINAL LOCATION")
+                    .size(10)
+                    .color(Color::from_rgb8(145, 156, 172)),
+                text(entry.parent_path.clone())
+                    .size(11)
+                    .color(Color::from_rgb8(64, 82, 108)),
+                text("SIZE")
+                    .size(10)
+                    .color(Color::from_rgb8(145, 156, 172)),
+                text(if entry.is_directory { "Folder".to_owned() } else { format_size(entry.size_bytes) })
+                    .size(12)
+                    .color(Color::from_rgb8(64, 82, 108)),
+                text("Items are kept in the local trash until you restore or permanently delete them.")
+                    .size(10)
+                    .color(Color::from_rgb8(132, 145, 163)),
+                button(text("Restore item").size(12))
+                    .style(button::primary)
+                    .width(Length::Fill)
+                    .on_press(Message::RestoreSelected),
+                button(text("Delete permanently").size(11))
+                    .style(button::text)
+                    .width(Length::Fill)
+                    .on_press(Message::RequestDelete),
+                if self.confirm_delete {
+                    column![
+                        text("Permanently delete this item?").size(12),
+                        text("This cannot be undone.").size(10),
+                        row![
+                            button("Cancel")
+                                .style(button::text)
+                                .on_press(Message::CancelDelete),
+                            button("Confirm")
+                                .style(button::danger)
+                                .on_press(Message::ConfirmDelete),
+                        ]
+                        .spacing(8),
+                    ]
+                    .spacing(8)
+                } else {
+                    column![text("").size(1)]
+                },
+            ]
+            .spacing(10)
+        } else {
+            column![
+                text("RECENTLY DELETED")
+                    .size(10)
+                    .color(Color::from_rgb8(145, 156, 172)),
+                Space::new().height(Length::Fixed(18.0)),
+                text("Select a deleted item")
+                    .size(16)
+                    .color(Color::from_rgb8(58, 73, 94)),
+                text("Restore it to its original location or remove it permanently.")
+                    .size(11)
+                    .color(Color::from_rgb8(139, 151, 169)),
+            ]
+            .spacing(10)
+        };
+
+        container(content)
+            .padding(16)
+            .width(Length::Fixed(258.0))
+            .height(Length::Fill)
+            .style(card_style)
+            .into()
+    }
+}
+
+
+
+async fn load_trash(
+    catalog: Catalog,
+    root: PathBuf,
+    search: String,
+) -> Result<LoadedData, String> {
+    let stats = tokio::task::spawn_blocking(move || {
+        catalog.stats().map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+
+    let vault = LocalVault::open(root)
+        .await
+        .map_err(|error| error.to_string())?;
+    let query = search.trim().to_lowercase();
+    let mut trash = vault
+        .list_trash()
+        .await
+        .map_err(|error| error.to_string())?;
+    trash.retain(|entry| query.is_empty() || entry.name.to_lowercase().contains(&query));
+
+    let truncated = trash.len() > MAX_LIST_ENTRIES;
+    trash.truncate(MAX_LIST_ENTRIES);
+    let entries = trash
+        .into_iter()
+        .map(|entry| CatalogEntry {
+            id: entry.id.clone(),
+            name: entry.name,
+            relative_path: entry.id,
+            parent_path: entry.original_path,
+            is_directory: entry.is_directory,
+            size_bytes: entry.size_bytes,
+            modified_unix_ms: entry.modified_unix_ms,
+            last_activity_unix_ms: 0,
+            starred: false,
+        })
+        .collect();
+
+    Ok(LoadedData {
+        listing: CatalogListing { entries, truncated },
+        stats,
+        scan_summary: None,
+    })
 }
 
 async fn load_catalog(
@@ -1085,14 +1343,97 @@ fn valid_item_name(name: &str) -> bool {
         && !name.contains('\0')
 }
 
+fn file_icon(entry: &CatalogEntry, size: f32) -> Element<'static, Message> {
+    let extension = Path::new(&entry.name)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+
+    let (start, end, label, artwork) = if entry.is_directory {
+        (
+            "#55B8FF",
+            "#3977F4",
+            "DIR",
+            r#"<path d="M14 25c0-2.2 1.8-4 4-4h10l5 5h17c2.2 0 4 1.8 4 4v15c0 2.2-1.8 4-4 4H18c-2.2 0-4-1.8-4-4V25Z" fill="#FFFFFF" opacity=".96"/><path d="M14 31h40l-4 17H18c-2.2 0-4-1.8-4-4V31Z" fill="#DCEBFF" opacity=".9"/><path d="M19 35h25" stroke="#8EC9FF" stroke-width="2.5" stroke-linecap="round"/>"#,
+        )
+    } else {
+        match extension.as_str() {
+            "pdf" => (
+                "#FF8B85",
+                "#E54F70",
+                "PDF",
+                r#"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF" opacity=".97"/><path d="M38 13v10h9" fill="#FFD9DF"/><path d="M26 32h15M26 38h12M26 44h10" stroke="#E75A73" stroke-width="2.7" stroke-linecap="round"/><path d="M23 27h9" stroke="#FFB4C0" stroke-width="3" stroke-linecap="round"/>"#,
+            ),
+            "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => (
+                "#BE9AFF",
+                "#765CEB",
+                "IMG",
+                r#"<rect x="17" y="16" width="32" height="31" rx="6" fill="#FFFFFF" opacity=".97"/><circle cx="39" cy="25" r="4" fill="#FFC85A"/><path d="m20 42 10-11 7 7 5-5 7 9H20Z" fill="#70D8C0"/><path d="m20 42 8-8 5 5" fill="none" stroke="#5CB6EF" stroke-width="2" stroke-linecap="round"/>"#,
+            ),
+            "mp4" | "mov" | "mkv" | "webm" => (
+                "#FF9CBB",
+                "#D956A1",
+                "MOV",
+                r#"<rect x="16" y="17" width="34" height="29" rx="7" fill="#FFFFFF" opacity=".96"/><path d="m29 24 13 7.5L29 39V24Z" fill="#DD62A4"/><path d="M20 21h5M20 42h5M42 21h4M42 42h4" stroke="#FFC8DC" stroke-width="2" stroke-linecap="round"/>"#,
+            ),
+            "mp3" | "wav" | "flac" | "aac" | "ogg" => (
+                "#FFC16E",
+                "#EA873F",
+                "AUDIO",
+                r#"<path d="M31 17v22.5a6.5 6.5 0 1 1-4-6V23l19-4v17.5a6.5 6.5 0 1 1-4-6V17l-11 2Z" fill="#FFFFFF" opacity=".97"/><path d="M34 24v4M38 22v7M42 21v8" stroke="#FFE5B6" stroke-width="2" stroke-linecap="round"/>"#,
+            ),
+            "zip" | "7z" | "rar" | "tar" | "gz" => (
+                "#FFD06E",
+                "#D89639",
+                "ZIP",
+                r#"<path d="M23 14h20v36H23z" fill="#FFFFFF" opacity=".97"/><path d="M31 14v5h4v5h-4v5h4v5h-4v5h4v5h-4v6" stroke="#D79B3C" stroke-width="3" stroke-linejoin="round"/><path d="M26 19h3M39 19h2" stroke="#FFE6B8" stroke-width="2" stroke-linecap="round"/>"#,
+            ),
+            "rs" | "py" | "js" | "ts" | "go" | "toml" | "json" | "html" | "css" => (
+                "#7AB8FF",
+                "#4B6DE0",
+                "CODE",
+                r#"<path d="m28 22-10 10 10 10M38 22l10 10-10 10M35 18l-6 28" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>"#,
+            ),
+            "csv" | "xls" | "xlsx" => (
+                "#65D5A4",
+                "#269B78",
+                "SHEET",
+                r#"<rect x="17" y="15" width="31" height="34" rx="4" fill="#FFFFFF" opacity=".97"/><path d="M17 26h31M17 37h31M28 26v23M38 26v23" stroke="#3EB58A" stroke-width="2"/><path d="m22 31 3 3-3 3" stroke="#8FE4BD" stroke-width="1.7" fill="none"/>"#,
+            ),
+            "md" | "txt" | "doc" | "docx" | "rtf" => (
+                "#6ECDF4",
+                "#367ED8",
+                "DOC",
+                r#"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF" opacity=".97"/><path d="M38 13v10h9" fill="#DCEEFF"/><path d="M26 31h15M26 37h15M26 43h11" stroke="#4B9BEA" stroke-width="2.5" stroke-linecap="round"/>"#,
+            ),
+            _ => (
+                "#AAB9D1",
+                "#71839F",
+                "FILE",
+                r#"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF" opacity=".96"/><path d="M38 13v10h9" fill="#E5ECF6"/><path d="M26 33h14M26 39h10" stroke="#8498B6" stroke-width="2.5" stroke-linecap="round"/>"#,
+            ),
+        }
+    };
+
+    let svg_data = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{start}"/><stop offset="1" stop-color="{end}"/></linearGradient><linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".26"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs><rect x="1" y="1" width="62" height="62" rx="17" fill="url(#g)"/><path d="M18 2h28c9 0 16 7 16 16v3H2v-3C2 9 9 2 18 2Z" fill="url(#gloss)"/>{artwork}<text x="32" y="57" text-anchor="middle" font-family="Inter,Segoe UI,sans-serif" font-size="6.5" font-weight="700" letter-spacing=".7" fill="#FFFFFF" opacity=".88">{label}</text></svg>"#
+    );
+
+    iced::widget::svg(iced::widget::svg::Handle::from_memory(svg_data.into_bytes()))
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .into()
+}
+
 fn card_style(_: &Theme) -> container::Style {
     container::Style::default()
         .background(Color::WHITE)
         .border(
             Border::default()
-                .color(Color::from_rgb8(231, 233, 237))
+                .color(Color::from_rgb8(231, 237, 245))
                 .width(1.0)
-                .rounded(13.0),
+                .rounded(16.0),
         )
 }
 
@@ -1101,9 +1442,9 @@ fn row_style(_: &Theme) -> container::Style {
         .background(Color::WHITE)
         .border(
             Border::default()
-                .color(Color::from_rgb8(244, 245, 247))
-                .width(0.5)
-                .rounded(8.0),
+                .color(Color::from_rgb8(239, 243, 248))
+                .width(0.7)
+                .rounded(11.0),
         )
 }
 
