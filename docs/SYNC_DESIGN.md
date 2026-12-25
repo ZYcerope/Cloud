@@ -133,7 +133,11 @@ Before exposing remote sync:
 
 Do not implement custom cryptography. Use established, reviewed cryptographic libraries and obtain security review for the key lifecycle.
 
-## Subscription and account boundary\n\nSubscription is a server-side entitlement layered on top of a working sync service, not a desktop-only flag. The payment provider sends signed webhooks to the service; the service verifies those events, updates a durable entitlement record, and returns scoped storage limits to authenticated clients. Clients must handle pending, active, grace-period, past-due, cancelled and refunded states. Quotas are checked by the API on every upload/retention operation. Payment credentials and card data are never stored in the desktop app. Free/local mode remains usable if billing services are offline.\n\n## Rollout sequence
+## Subscription and account boundary
+
+Subscription is a server-side entitlement layered on top of a working sync service, not a desktop-only flag. The payment provider sends signed webhooks to the service; the service verifies those events, updates a durable entitlement record, and returns scoped storage limits to authenticated clients. Clients must handle pending, active, grace-period, past-due, cancelled and refunded states. Quotas are checked by the API on every upload/retention operation. Payment credentials and card data are never stored in the desktop app. Free/local mode remains usable if billing services are offline.
+
+## Rollout sequence
 
 1. Durable local metadata catalog and schema migrations.
 2. Local change journal with crash-recovery tests.
