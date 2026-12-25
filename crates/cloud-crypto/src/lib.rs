@@ -23,6 +23,8 @@ pub enum CryptoError {
     Random(#[from] getrandom::Error),
     #[error("cipher initialization failed because the key length is invalid")]
     InvalidKey,
+    #[error("nonce must contain exactly 24 bytes")]
+    InvalidNonceLength,
     #[error("authenticated encryption nonce has an invalid length")]
     InvalidNonce,
     #[error("encrypted data failed authentication or has been modified")]
