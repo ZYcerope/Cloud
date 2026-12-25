@@ -581,41 +581,29 @@ impl App {
 
     fn sidebar(&self) -> Element<'_, Message> {
         let nav_button = |label: &'static str,
-                          symbol: &'static str,
-                          tile: Color,
+                          icon_name: &'static str,
                           section: Section,
                           active: bool| {
-            let artwork = match symbol {
-                "▦" => {
-                    r##"<rect x="4" y="4" width="7" height="7" rx="2" fill="url(#blue)"/><rect x="13" y="4" width="7" height="7" rx="2" fill="#6DCBFF"/><rect x="4" y="13" width="7" height="7" rx="2" fill="#79D7C4"/><rect x="13" y="13" width="7" height="7" rx="2" fill="#8A7CF6"/>"##
-                }
-                "◷" => {
-                    r##"<circle cx="12" cy="12" r="8.5" fill="#FFFFFF" stroke="url(#blue)" stroke-width="2.5"/><path d="M12 7v5l3.5 2" fill="none" stroke="#ECA64B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="1.3" fill="#ECA64B"/>"##
-                }
-                "★" => {
-                    r##"<path d="m12 2.9 2.75 5.57 6.15.9-4.45 4.34 1.05 6.13L12 16.95l-5.5 2.89 1.05-6.13L3.1 9.37l6.15-.9L12 2.9Z" fill="url(#gold)" stroke="#E8A43C" stroke-width=".7" stroke-linejoin="round"/><path d="m9.1 8.9 1.65-3.2" stroke="#FFF4CE" stroke-width="1.2" stroke-linecap="round"/>"##
-                }
-                "▤" => {
-                    r##"<path d="M7 7h10.5l-.8 13H7.8L7 7Z" fill="url(#rose)" stroke="#D95F77" stroke-width="1.2" stroke-linejoin="round"/><path d="M5.3 6h13.4M9 4.3h6" fill="none" stroke="#EF8798" stroke-width="2" stroke-linecap="round"/><path d="M10 10v6M14 10v6" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round"/><path d="M7.9 8.4h8.3" stroke="#FFDDE3" stroke-width="1" stroke-linecap="round"/>"##
-                }
-                _ => {
-                    r##"<circle cx="12" cy="12" r="8" fill="#FFFFFF" stroke="#8BA6C8" stroke-width="2"/>"##
-                }
+            let icon_bytes: &[u8] = match icon_name {
+                "all" => include_bytes!("../../../assets/tabler-layout-grid.svg"),
+                "recent" => include_bytes!("../../../assets/tabler-clock.svg"),
+                "favorite" => include_bytes!("../../../assets/tabler-star.svg"),
+                "images" => include_bytes!("../../../assets/tabler-photo.svg"),
+                "documents" => include_bytes!("../../../assets/tabler-file-text.svg"),
+                "media" => include_bytes!("../../../assets/tabler-video.svg"),
+                "duplicates" => include_bytes!("../../../assets/tabler-copy.svg"),
+                "trash" => include_bytes!("../../../assets/tabler-trash.svg"),
+                _ => include_bytes!("../../../assets/tabler-folder.svg"),
             };
-            let icon_svg = format!(
-                r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><defs><linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#54C8FF"/><stop offset="1" stop-color="#3978F6"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE17B"/><stop offset="1" stop-color="#F1A33C"/></linearGradient><linearGradient id="rose" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFB3BF"/><stop offset="1" stop-color="#E96982"/></linearGradient></defs>{artwork}</svg>"##
-            );
             let icon = container(
-                iced::widget::svg(iced::widget::svg::Handle::from_memory(
-                    icon_svg.into_bytes(),
-                ))
-                .width(Length::Fixed(21.0))
-                .height(Length::Fixed(21.0)),
+                iced::widget::svg(iced::widget::svg::Handle::from_memory(icon_bytes.to_vec()))
+                    .width(Length::Fixed(21.0))
+                    .height(Length::Fixed(21.0)),
             )
             .padding(7)
-            .style(move |_| {
+            .style(|_| {
                 container::Style::default()
-                    .background(tile)
+                    .background(Color::from_rgb8(235, 244, 255))
                     .border(Border::default().rounded(10.0))
             });
 
@@ -700,29 +688,53 @@ impl App {
                     .color(Color::from_rgb8(139, 150, 166)),
                 nav_button(
                     "All Files",
-                    "▦",
-                    Color::from_rgb8(231, 242, 255),
+                    "all",
                     Section::AllFiles,
                     self.section == Section::AllFiles,
                 ),
                 nav_button(
                     "Recents",
-                    "◷",
-                    Color::from_rgb8(255, 244, 224),
+                    "recent",
                     Section::Recents,
                     self.section == Section::Recents,
                 ),
                 nav_button(
                     "Favorites",
-                    "★",
-                    Color::from_rgb8(255, 247, 220),
+                    "favorite",
                     Section::Favorites,
                     self.section == Section::Favorites,
                 ),
+                rule::horizontal(1),
+                text("COLLECTIONS")
+                    .size(10)
+                    .color(Color::from_rgb8(139, 150, 166)),
+                nav_button(
+                    "Images",
+                    "images",
+                    Section::Images,
+                    self.section == Section::Images,
+                ),
+                nav_button(
+                    "Documents",
+                    "documents",
+                    Section::Documents,
+                    self.section == Section::Documents,
+                ),
+                nav_button(
+                    "Media",
+                    "media",
+                    Section::Media,
+                    self.section == Section::Media,
+                ),
+                nav_button(
+                    "Duplicates",
+                    "duplicates",
+                    Section::Duplicates,
+                    self.section == Section::Duplicates,
+                ),
                 nav_button(
                     "Recently Deleted",
-                    "▤",
-                    Color::from_rgb8(255, 235, 239),
+                    "trash",
                     Section::Trash,
                     self.section == Section::Trash,
                 ),
@@ -731,10 +743,10 @@ impl App {
                     .size(10)
                     .color(Color::from_rgb8(139, 150, 166)),
                 storage_card,
-                text("Local-first · No remote sync yet")
+                text("Local-first · Sync not connected")
                     .size(10)
                     .color(Color::from_rgb8(151, 160, 175)),
-                text("Cloud Desktop · 0.4.0")
+                text("Cloud Desktop · 0.4.1")
                     .size(10)
                     .color(Color::from_rgb8(151, 160, 175)),
             ]
@@ -768,16 +780,24 @@ impl App {
             Section::AllFiles => String::from("Search across your Cloud Drive"),
             Section::Recents => String::from("Your recently opened files"),
             Section::Favorites => String::from("The files and folders you have starred"),
+            Section::Images => String::from("A smart collection of image files"),
+            Section::Documents => String::from("A smart collection of documents and notes"),
+            Section::Media => String::from("A smart collection of video and audio files"),
+            Section::Duplicates => String::from("Exact-content matches found by file hashing"),
             Section::Trash => String::from("Restore items or remove them permanently"),
         };
 
         let add_action = if self.section == Section::Trash {
             Message::SectionChanged(Section::AllFiles)
+        } else if self.section == Section::Duplicates {
+            Message::Refresh
         } else {
             Message::PickFiles
         };
         let add_label = if self.section == Section::Trash {
             "Back to Drive"
+        } else if self.section == Section::Duplicates {
+            "↻  Scan again"
         } else {
             "＋  Add files"
         };
@@ -826,11 +846,18 @@ impl App {
             }
         }
 
-        let folder_tools: Element<'_, Message> = if self.section == Section::Trash {
+        let folder_tools: Element<'_, Message> = if self.section != Section::AllFiles {
             row![
-                text("Items stay here until restored or permanently removed.")
-                    .size(11)
-                    .color(Color::from_rgb8(132, 145, 163)),
+                text(match self.section {
+                    Section::Duplicates => "Matching content is grouped by exact BLAKE3 digest.",
+                    Section::Images | Section::Documents | Section::Media => {
+                        "Smart collections update from the local file catalog."
+                    }
+                    Section::Trash => "Items stay here until restored or permanently removed.",
+                    _ => "This collection is generated from your local library.",
+                })
+                .size(11)
+                .color(Color::from_rgb8(132, 145, 163)),
                 Space::new().width(Length::Fill),
                 button(text("↻").size(15))
                     .style(button::text)
@@ -898,6 +925,10 @@ impl App {
                                 Section::AllFiles => "Your drive is ready",
                                 Section::Recents => "No recent activity yet",
                                 Section::Favorites => "No favorites yet",
+                                Section::Images => "No images found",
+                                Section::Documents => "No documents found",
+                                Section::Media => "No media found",
+                                Section::Duplicates => "No exact duplicates found",
                                 Section::Trash => "Recently Deleted is empty",
                             }
                         } else {
@@ -908,6 +939,10 @@ impl App {
                         text(match self.section {
                             Section::Trash =>
                                 "Deleted items will appear here so you can restore them later.",
+                            Section::Duplicates =>
+                                "No exact-content matches were found in the indexed library.",
+                            Section::Images | Section::Documents | Section::Media =>
+                                "This collection will populate when matching local files are indexed.",
                             _ => "Add files or create a folder to start organizing your library.",
                         })
                         .size(12)
@@ -998,6 +1033,8 @@ impl App {
                         .color(Color::from_rgb8(43, 57, 77)),
                     text(if self.section == Section::Trash {
                         format!("Original: {}", entry.parent_path)
+                    } else if self.section == Section::Duplicates {
+                        format!("{} exact copies", entry.duplicate_count)
                     } else if entry.is_directory {
                         "Folder".to_owned()
                     } else {
@@ -1034,7 +1071,7 @@ impl App {
         .on_press(action);
 
         let trailing: Element<'_, Message> =
-            if self.section == Section::Trash {
+            if self.section == Section::Trash || self.section == Section::Duplicates {
                 text("↗")
                     .size(14)
                     .color(Color::from_rgb8(145, 156, 172))
@@ -1079,7 +1116,7 @@ impl App {
         });
 
         let content = if let Some(entry) = selected {
-            column![
+            let mut panel = column![
                 text("DETAILS")
                     .size(10)
                     .color(Color::from_rgb8(140, 147, 157)),
@@ -1101,7 +1138,9 @@ impl App {
                 text(entry.relative_path.clone())
                     .size(11)
                     .color(Color::from_rgb8(73, 80, 90)),
-                text("SIZE").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("SIZE")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text(if entry.is_directory {
                     "—".to_owned()
                 } else {
@@ -1118,6 +1157,13 @@ impl App {
                 text("Stored on this device")
                     .size(12)
                     .color(Color::from_rgb8(73, 80, 90)),
+                if self.section == Section::Duplicates {
+                    text("Exact duplicate group")
+                        .size(11)
+                        .color(Color::from_rgb8(52, 127, 231))
+                } else {
+                    text("").size(1)
+                },
                 button(text(if entry.starred {
                     "Remove from Favorites"
                 } else {
@@ -1129,22 +1175,112 @@ impl App {
                     entry.relative_path.clone(),
                     !entry.starred,
                 )),
-                Space::new().height(Length::Fixed(4.0)),
-                text("RENAME")
-                    .size(10)
-                    .color(Color::from_rgb8(140, 147, 157)),
-                text_input("New name", &self.rename_name).on_input(Message::RenameNameChanged),
-                button(text("Save name").size(11))
-                    .style(button::secondary)
-                    .width(Length::Fill)
-                    .on_press(Message::RenameSelected),
-                button(text("Delete").size(11))
-                    .style(button::text)
-                    .width(Length::Fill)
-                    .on_press(Message::RequestDelete),
-                if self.confirm_delete {
+            ]
+            .spacing(9);
+
+            if !entry.is_directory && self.section != Section::Duplicates {
+                panel = panel
+                    .push(rule::horizontal(1))
+                    .push(
+                        text("PREVIEW")
+                            .size(10)
+                            .color(Color::from_rgb8(140, 147, 157)),
+                    )
+                    .push(
+                        scrollable(
+                            container(
+                                text(if self.preview.is_empty() {
+                                    "Select a text-based file to view a small preview.".to_owned()
+                                } else {
+                                    self.preview.clone()
+                                })
+                                .size(11)
+                                .color(Color::from_rgb8(73, 80, 90)),
+                            )
+                            .padding(9)
+                            .width(Length::Fill)
+                            .style(|_| container::Style::default().background(Color::from_rgb8(247, 250, 255))),
+                        )
+                        .height(Length::Fixed(112.0)),
+                    )
+                    .push(
+                        row![
+                            text("LOCAL VERSIONS")
+                                .size(10)
+                                .color(Color::from_rgb8(140, 147, 157)),
+                            Space::new().width(Length::Fill),
+                            button(text("＋ Snapshot").size(10))
+                                .style(button::secondary)
+                                .on_press(Message::CreateSnapshot),
+                        ]
+                        .align_y(Alignment::Center),
+                    );
+
+                if self.snapshots.is_empty() {
+                    panel = panel.push(
+                        text("No snapshots yet")
+                            .size(10)
+                            .color(Color::from_rgb8(140, 147, 157)),
+                    );
+                } else {
+                    for snapshot in &self.snapshots {
+                        panel = panel.push(
+                            row![
+                                column![
+                                    text(relative_modified(snapshot.created_unix_ms))
+                                        .size(10)
+                                        .color(Color::from_rgb8(73, 80, 90)),
+                                    text(format_size(snapshot.size_bytes))
+                                        .size(9)
+                                        .color(Color::from_rgb8(140, 147, 157)),
+                                ]
+                                .spacing(2),
+                                Space::new().width(Length::Fill),
+                                button(text("Restore").size(10))
+                                    .style(button::text)
+                                    .on_press(Message::RestoreSnapshot(snapshot.id.clone())),
+                            ]
+                            .align_y(Alignment::Center),
+                        );
+                    }
+                }
+            }
+
+            if self.section == Section::AllFiles {
+                panel = panel
+                    .push(rule::horizontal(1))
+                    .push(
+                        text("RENAME")
+                            .size(10)
+                            .color(Color::from_rgb8(140, 147, 157)),
+                    )
+                    .push(
+                        text_input("New name", &self.rename_name)
+                            .on_input(Message::RenameNameChanged),
+                    )
+                    .push(
+                        button(text("Save name").size(11))
+                            .style(button::secondary)
+                            .width(Length::Fill)
+                            .on_press(Message::RenameSelected),
+                    )
+                    .push(
+                        button(text("Move to Recently Deleted").size(11))
+                            .style(button::text)
+                            .width(Length::Fill)
+                            .on_press(Message::RequestDelete),
+                    );
+            }
+
+            if self.confirm_delete {
+                panel = panel.push(
                     column![
-                        text("Delete this item?").size(12),
+                        text(if self.section == Section::Trash {
+                            "Permanently delete this item?"
+                        } else {
+                            "Move this item to Recently Deleted?"
+                        })
+                        .size(12),
                         text("Non-empty folders are kept safe.").size(10),
                         row![
                             button("Cancel")
@@ -1156,12 +1292,10 @@ impl App {
                         ]
                         .spacing(8),
                     ]
-                    .spacing(8)
-                } else {
-                    column![text("").size(1)]
-                },
-            ]
-            .spacing(10)
+                    .spacing(8),
+                );
+            }
+            panel
         } else {
             column![
                 text("DETAILS")
@@ -1171,7 +1305,7 @@ impl App {
                 text("Select an item")
                     .size(16)
                     .color(Color::from_rgb8(57, 64, 74)),
-                text("Choose a file or folder to see its details and available actions.")
+                text("Choose a file or folder to preview it, inspect its versions or manage it.")
                     .size(11)
                     .color(Color::from_rgb8(140, 147, 157)),
             ]
@@ -1305,6 +1439,7 @@ async fn load_trash(catalog: Catalog, root: PathBuf, search: String) -> Result<L
             modified_unix_ms: entry.modified_unix_ms,
             last_activity_unix_ms: 0,
             starred: false,
+            duplicate_count: 0,
         })
         .collect();
 
