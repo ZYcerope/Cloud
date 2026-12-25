@@ -36,9 +36,16 @@ Cloud remains a **local-first drive, not yet a hosted multi-device cloud service
 | Area | Status |
 |---|---|
 | Native Linux, macOS and Windows desktop shell | Implemented |
-| White workspace with original blue-only cloud identity | Implemented |\n| Tabler Outline SVG navigation icons (MIT license) | Implemented |\n| Blue-toned file-type icon family | Implemented |
+| White workspace with original blue-only cloud identity | Implemented |
+| Tabler Outline SVG navigation icons (MIT license) | Implemented |
+| Blue-toned file-type icon family | Implemented |
 | Real local vault and native multi-file import | Implemented |
-| Create folders and rename items | Implemented |\n| Recoverable Recently Deleted with restore and guarded permanent deletion | Implemented |\n| Smart Images, Documents and Media collections | Implemented |\n| Exact-content duplicate detection using size prefilter + streamed BLAKE3 | Implemented |\n| Bounded UTF-8 text preview (8 KiB UI limit / 32 KiB storage cap) | Implemented |\n| Manual local version snapshots with restore and capped retention | Implemented |
+| Create folders and rename items | Implemented |
+| Recoverable Recently Deleted with restore and guarded permanent deletion | Implemented |
+| Smart Images, Documents and Media collections | Implemented |
+| Exact-content duplicate detection using size prefilter + streamed BLAKE3 | Implemented |
+| Bounded UTF-8 text preview (8 KiB UI limit / 32 KiB storage cap) | Implemented |
+| Manual local version snapshots with restore and capped retention | Implemented |
 | Persistent SQLite metadata catalog (WAL) | Implemented |
 | Global file-name search | Implemented |
 | Persistent Favorites | Implemented |
