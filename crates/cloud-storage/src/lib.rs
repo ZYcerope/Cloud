@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 use tokio::{
     fs::{self, OpenOptions},
-    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt},
 };
 use uuid::Uuid;
 
@@ -124,7 +124,7 @@ impl LocalVault {
         Ok(OpenOptions::new().read(true).open(canonical).await?)
     }
 
-    /// Convenience API for small files. Prefer §open_read§ for large objects.
+    /// Convenience API for small files. Prefer open_read for large objects.
     pub async fn read(&self, relative: impl AsRef<Path>) -> Result<Vec<u8>, StorageError> {
         let mut input = self.open_read(relative).await?;
         let mut contents = Vec::new();
