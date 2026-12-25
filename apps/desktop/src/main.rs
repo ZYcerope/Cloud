@@ -470,20 +470,22 @@ impl App {
             .as_ref()
             .and_then(|path| self.listing.entries.iter().find(|entry| &entry.relative_path == path))
         {
+            let open_action: Element<'_, Message> = if selected.is_directory {
+                button(text("Open folder").size(11))
+                    .style(button::secondary)
+                    .width(Length::Fill)
+                    .on_press(Message::EnterDirectory(selected.relative_path.clone()))
+                    .into()
+            } else {
+                text("File contents are stored locally.").size(10).into()
+            };
+
             column![
                 text("DETAILS").size(10),
                 text(if selected.is_directory { "▰" } else { file_symbol(&selected.name) }).size(34),
                 text(selected.name.clone()).size(17),
                 text(if selected.is_directory { "Folder" } else { file_type_label(&selected.name) }).size(11),
-                if selected.is_directory {
-                    button(text("Open folder").size(11))
-                        .style(button::secondary)
-                        .width(Length::Fill)
-                        .on_press(Message::EnterDirectory(selected.relative_path.clone()))
-                        .into()
-                } else {
-                    text("File contents are stored locally.").size(10).into()
-                },
+                open_action,
                 text(format!("Size · {}", if selected.is_directory { "—".to_owned() } else { format_size(selected.size_bytes) })).size(11),
                 text(format!("Modified · {}", relative_modified(selected.modified_unix_ms))).size(11),
                 Space::new().height(10),
