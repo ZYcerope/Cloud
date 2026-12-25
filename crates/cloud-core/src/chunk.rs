@@ -13,10 +13,7 @@ pub struct ChunkDigest {
 }
 
 /// Reads and hashes bounded chunks. Only chunk metadata is retained after each read.
-pub async fn digest_chunks<R>(
-    reader: &mut R,
-    chunk_bytes: usize,
-) -> io::Result<Vec<ChunkDigest>>
+pub async fn digest_chunks<R>(reader: &mut R, chunk_bytes: usize) -> io::Result<Vec<ChunkDigest>>
 where
     R: AsyncRead + Unpin,
 {
@@ -69,7 +66,9 @@ mod tests {
     async fn splits_stream_into_bounded_chunks() {
         let input = b"abcdefghij";
         let mut reader = &input[..];
-        let chunks = digest_chunks(&mut reader, 4).await.expect("chunking succeeds");
+        let chunks = digest_chunks(&mut reader, 4)
+            .await
+            .expect("chunking succeeds");
 
         assert_eq!(chunks.len(), 3);
         assert_eq!(chunks[0].length, 4);
@@ -82,6 +81,9 @@ mod tests {
     async fn rejects_zero_chunk_size() {
         let mut reader = &b"x"[..];
         let result = digest_chunks(&mut reader, 0).await;
-        assert_eq!(result.expect_err("zero size is invalid").kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            result.expect_err("zero size is invalid").kind(),
+            io::ErrorKind::InvalidInput
+        );
     }
 }

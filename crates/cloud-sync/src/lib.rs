@@ -30,7 +30,10 @@ impl SyncQueue {
     }
 
     /// Awaiting send applies backpressure when the queue reaches capacity.
-    pub async fn submit(&self, command: SyncCommand) -> Result<(), mpsc::error::SendError<SyncCommand>> {
+    pub async fn submit(
+        &self,
+        command: SyncCommand,
+    ) -> Result<(), mpsc::error::SendError<SyncCommand>> {
         self.sender.send(command).await
     }
 }

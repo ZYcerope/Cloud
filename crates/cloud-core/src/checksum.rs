@@ -31,7 +31,9 @@ mod tests {
     #[tokio::test]
     async fn hashes_empty_stream() {
         let mut source = &b""[..];
-        let digest = hash_reader(&mut source).await.expect("empty stream is readable");
+        let digest = hash_reader(&mut source)
+            .await
+            .expect("empty stream is readable");
         assert_eq!(digest, blake3::hash(b"").to_hex().to_string());
     }
 

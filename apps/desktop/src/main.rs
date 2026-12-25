@@ -1,6 +1,6 @@
 use iced::{
-    widget::{button, column, container, row, scrollable, text, text_input, Space},
     Alignment, Element, Length, Theme,
+    widget::{Space, button, column, container, row, scrollable, text, text_input},
 };
 
 fn main() -> iced::Result {
@@ -70,12 +70,60 @@ impl Default for App {
             query: String::new(),
             selected: None,
             files: vec![
-                FileItem { name: "Design system", kind: "Folder", modified: "Today", size: "—", symbol: "▰", starred: true, shared: false },
-                FileItem { name: "Product brief.pdf", kind: "PDF document", modified: "Yesterday", size: "2.4 MB", symbol: "▤", starred: false, shared: true },
-                FileItem { name: "Research notes.md", kind: "Markdown document", modified: "Dec 22", size: "18 KB", symbol: "≡", starred: true, shared: true },
-                FileItem { name: "Brand assets", kind: "Folder", modified: "Dec 20", size: "—", symbol: "▰", starred: false, shared: false },
-                FileItem { name: "Launch plan.xlsx", kind: "Spreadsheet", modified: "Dec 18", size: "640 KB", symbol: "▦", starred: false, shared: true },
-                FileItem { name: "Prototype.sketch", kind: "Design file", modified: "Dec 16", size: "8.1 MB", symbol: "◇", starred: true, shared: false },
+                FileItem {
+                    name: "Design system",
+                    kind: "Folder",
+                    modified: "Today",
+                    size: "—",
+                    symbol: "▰",
+                    starred: true,
+                    shared: false,
+                },
+                FileItem {
+                    name: "Product brief.pdf",
+                    kind: "PDF document",
+                    modified: "Yesterday",
+                    size: "2.4 MB",
+                    symbol: "▤",
+                    starred: false,
+                    shared: true,
+                },
+                FileItem {
+                    name: "Research notes.md",
+                    kind: "Markdown document",
+                    modified: "Dec 22",
+                    size: "18 KB",
+                    symbol: "≡",
+                    starred: true,
+                    shared: true,
+                },
+                FileItem {
+                    name: "Brand assets",
+                    kind: "Folder",
+                    modified: "Dec 20",
+                    size: "—",
+                    symbol: "▰",
+                    starred: false,
+                    shared: false,
+                },
+                FileItem {
+                    name: "Launch plan.xlsx",
+                    kind: "Spreadsheet",
+                    modified: "Dec 18",
+                    size: "640 KB",
+                    symbol: "▦",
+                    starred: false,
+                    shared: true,
+                },
+                FileItem {
+                    name: "Prototype.sketch",
+                    kind: "Design file",
+                    modified: "Dec 16",
+                    size: "8.1 MB",
+                    symbol: "◇",
+                    starred: true,
+                    shared: false,
+                },
             ],
         }
     }
@@ -104,13 +152,17 @@ impl App {
                 text("CLOUD").size(13),
                 text("Personal drive").size(12),
                 column![
-                    button(text("▦  All Files")).width(Length::Fill)
+                    button(text("▦  All Files"))
+                        .width(Length::Fill)
                         .on_press(Message::Navigate(Section::AllFiles)),
-                    button(text("◷  Recents")).width(Length::Fill)
+                    button(text("◷  Recents"))
+                        .width(Length::Fill)
                         .on_press(Message::Navigate(Section::Recents)),
-                    button(text("☆  Starred")).width(Length::Fill)
+                    button(text("☆  Starred"))
+                        .width(Length::Fill)
                         .on_press(Message::Navigate(Section::Starred)),
-                    button(text("↗  Shared")).width(Length::Fill)
+                    button(text("↗  Shared"))
+                        .width(Length::Fill)
                         .on_press(Message::Navigate(Section::Shared)),
                 ]
                 .spacing(6),
@@ -163,11 +215,8 @@ impl App {
                         button(
                             row![
                                 text(item.symbol).size(18),
-                                column![
-                                    text(item.name).size(13),
-                                    text(item.kind).size(11),
-                                ]
-                                .spacing(2),
+                                column![text(item.name).size(13), text(item.kind).size(11),]
+                                    .spacing(2),
                                 Space::with_width(Length::Fill),
                                 text(item.modified).size(11),
                                 text(item.size).size(11),
@@ -204,11 +253,8 @@ impl App {
             column![
                 heading,
                 row![
-                    container(scrollable(list).height(Length::Fill))
-                        .width(Length::Fill),
-                    container(detail)
-                        .width(Length::Fixed(220.0))
-                        .padding(16),
+                    container(scrollable(list).height(Length::Fill)).width(Length::Fill),
+                    container(detail).width(Length::Fixed(220.0)).padding(16),
                 ]
                 .spacing(16)
                 .height(Length::Fill),
