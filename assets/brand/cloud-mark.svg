@@ -1,39 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">Cloud app icon</title>
-  <desc id="desc">A layered blue, cyan and violet cloud mark with a bright storage core.</desc>
+  <title id="title">Cloud</title>
+  <desc id="desc">An original cloud mark in layered blue gradients on a clean white background.</desc>
   <defs>
-    <linearGradient id="cloud" x1="92" y1="100" x2="416" y2="420" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#66D9FF"/>
-      <stop offset=".48" stop-color="#478CFF"/>
-      <stop offset="1" stop-color="#7865F5"/>
+    <linearGradient id="cloud" x1="95" y1="104" x2="402" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A4E4FF"/>
+      <stop offset=".46" stop-color="#55B7F5"/>
+      <stop offset="1" stop-color="#2871D8"/>
     </linearGradient>
-    <linearGradient id="front" x1="146" y1="246" x2="366" y2="398" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".98"/>
-      <stop offset="1" stop-color="#DDEBFF" stop-opacity=".88"/>
+    <linearGradient id="inner" x1="128" y1="245" x2="384" y2="410" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DCEEFF"/>
     </linearGradient>
-    <linearGradient id="shine" x1="170" y1="120" x2="340" y2="250" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".8"/>
+    <linearGradient id="shine" x1="154" y1="120" x2="337" y2="236" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".82"/>
       <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="core" x1="188" y1="320" x2="324" y2="418" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#48C9FF"/>
-      <stop offset=".5" stop-color="#4E83FF"/>
-      <stop offset="1" stop-color="#8A6CF7"/>
+    <linearGradient id="core" x1="176" y1="304" x2="334" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7BD5FF"/>
+      <stop offset=".52" stop-color="#459CEB"/>
+      <stop offset="1" stop-color="#286FCF"/>
     </linearGradient>
-    <filter id="shadow" x="44" y="66" width="424" height="392" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
-      <feGaussianBlur stdDeviation="18"/>
+    <filter id="shadow" x="48" y="70" width="416" height="394" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="16"/>
     </filter>
   </defs>
   <rect width="512" height="512" rx="116" fill="#FFFFFF"/>
-  <ellipse cx="258" cy="390" rx="145" ry="32" fill="#527DDF" opacity=".14" filter="url(#shadow)"/>
+  <ellipse cx="258" cy="393" rx="142" ry="25" fill="#3B8FE0" opacity=".13" filter="url(#shadow)"/>
   <path d="M124 343c-38-7-65-40-65-79 0-43 34-78 77-80 12-63 67-108 133-108 70 0 128 51 139 118 45 3 81 41 81 87 0 48-39 88-88 88H124v-26Z" fill="url(#cloud)"/>
   <path d="M136 224c12-56 62-96 121-96 57 0 106 38 119 91" fill="none" stroke="url(#shine)" stroke-width="22" stroke-linecap="round"/>
-  <path d="M111 344c0-54 44-98 98-98 18 0 35 5 49 14 16-26 45-43 78-43 51 0 93 42 93 93 0 51-42 93-93 93H209c-54 0-98-44-98-98Z" fill="url(#front)" opacity=".95"/>
+  <path d="M111 344c0-54 44-98 98-98 18 0 35 5 49 14 16-26 45-43 78-43 51 0 93 42 93 93 0 51-42 93-93 93H209c-54 0-98-44-98-98Z" fill="url(#inner)" opacity=".97"/>
   <path d="M178 345h154" stroke="url(#core)" stroke-width="22" stroke-linecap="round"/>
   <path d="M204 345v-33m51 33v-58m51 58v-33" stroke="url(#core)" stroke-width="17" stroke-linecap="round"/>
-  <circle cx="204" cy="303" r="11" fill="#42C5F5"/>
-  <circle cx="255" cy="274" r="11" fill="#4E8EFF"/>
-  <circle cx="306" cy="303" r="11" fill="#7C6CF4"/>
-  <path d="m384 123 8-19 8 19 19 8-19 8-8 19-8-19-19-8 19-8Z" fill="#FFD36A"/>
-  <circle cx="112" cy="158" r="8" fill="#79DDFB"/>
+  <circle cx="204" cy="303" r="11" fill="#69C5F7"/>
+  <circle cx="255" cy="274" r="11" fill="#4CA4EB"/>
+  <circle cx="306" cy="303" r="11" fill="#347FD9"/>
 </svg>
