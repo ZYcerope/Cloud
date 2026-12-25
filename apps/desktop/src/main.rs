@@ -1804,19 +1804,17 @@ async fn import_files(
         }
     }
 
-    if imported > 0 {
-        if let Some(catalog) = catalog {
-            tokio::task::spawn_blocking(move || {
-                for relative_path in imported_paths {
-                    catalog
-                        .upsert_path(&index_root, &relative_path)
-                        .map_err(|error| error.to_string())?;
-                }
-                Ok::<_, String>(())
-            })
-            .await
-            .map_err(|error| error.to_string())??;
-        }
+    if imported > 0 && let Some(catalog) = catalog {
+        tokio::task::spawn_blocking(move || {
+            for relative_path in imported_paths {
+                catalog
+                    .upsert_path(&index_root, &relative_path)
+                    .map_err(|error| error.to_string())?;
+            }
+            Ok::<_, String>(())
+        })
+        .await
+        .map_err(|error| error.to_string())??;
     }
 
     if imported == 0 && !skipped.is_empty() {
@@ -1831,20 +1829,16 @@ fn default_vault_root() -> PathBuf {
         return PathBuf::from(path);
     }
 
-    if cfg!(target_os = "windows") {
-        if let Some(local) = env::var_os("LOCALAPPDATA") {
-            return PathBuf::from(local).join("Cloud").join("Vault");
-        }
+    if cfg!(target_os = "windows") && let Some(local) = env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(local).join("Cloud").join("Vault");
     }
 
-    if cfg!(target_os = "macos") {
-        if let Some(home) = env::var_os("HOME") {
-            return PathBuf::from(home)
-                .join("Library")
-                .join("Application Support")
-                .join("Cloud")
-                .join("Vault");
-        }
+    if cfg!(target_os = "macos") && let Some(home) = env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("Cloud")
+            .join("Vault");
     }
 
     if let Some(data_home) = env::var_os("XDG_DATA_HOME") {
@@ -1962,17 +1956,15 @@ async fn load_selection_data(
         None
     };
 
-    if is_file && !in_trash {
-        if let Some(catalog) = catalog {
-            let recent_path = path.clone();
-            tokio::task::spawn_blocking(move || {
-                catalog
-                    .record_recent(&recent_path, unix_time_ms())
-                    .map_err(|error| error.to_string())
-            })
-            .await
-            .map_err(|error| error.to_string())??;
-        }
+    if is_file && !in_trash && let Some(catalog) = catalog {
+        let recent_path = path.clone();
+        tokio::task::spawn_blocking(move || {
+            catalog
+                .record_recent(&recent_path, unix_time_ms())
+                .map_err(|error| error.to_string())
+        })
+        .await
+        .map_err(|error| error.to_string())??;
     }
 
     Ok((preview, snapshots, thumbnail))
@@ -2056,12 +2048,12 @@ fn create_image_thumbnail(root: &Path, relative: &str) -> Result<Option<Vec<u8>>
     }
 
     let thumbnail_path = cache.join(format!("{cache_key}.png"));
-    if let Ok(cache_metadata) = std::fs::metadata(&thumbnail_path) {
-        if cache_metadata.is_file() && cache_metadata.len() <= MAX_CACHE_BYTES {
-            if let Ok(bytes) = std::fs::read(&thumbnail_path) {
-                return Ok(Some(bytes));
-            }
-        }
+    if let Ok(cache_metadata) = std::fs::metadata(&thumbnail_path)
+        && cache_metadata.is_file()
+        && cache_metadata.len() <= MAX_CACHE_BYTES
+        && let Ok(bytes) = std::fs::read(&thumbnail_path)
+    {
+        return Ok(Some(bytes));
     }
 
     let mut limits = image::Limits::default();
