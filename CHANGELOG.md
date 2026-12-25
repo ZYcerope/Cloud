@@ -6,7 +6,7 @@
 - Replaced the hard-coded preview file list with a real local-vault browser.
 - Added bounded directory enumeration with folders sorted before files.
 - Added native multi-file import using streamed, atomic writes.
-- Added folder creation, file rename and safe file/empty-folder deletion.
+- Added folder creation, folder navigation/selection, file and folder rename, plus safe file/empty-folder deletion.
 - Added current-folder search, breadcrumbs and a file details panel.
 - Added cross-platform per-user vault directory defaults.
 - Added storage tests for listing, folder operations and overwrite protection.
