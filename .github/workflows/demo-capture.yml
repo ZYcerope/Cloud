@@ -1,6 +1,13 @@
 name: Cloud demo capture
 
 on:
+  push:
+    branches:
+      - feature/icloud-inspired-0.4
+    paths-ignore:
+      - README.md
+      - "assets/screenshots/**"
+      - "assets/demos/**"
   workflow_dispatch:
 
 permissions:
@@ -43,7 +50,8 @@ jobs:
           chmod 700 "$XDG_RUNTIME_DIR"
           Xvfb :99 -screen 0 3840x2160x24 -ac +extension GLX +render -noreset > "$RUNNER_TEMP/xvfb.log" 2>&1 &
           XVFB_PID=$!
-          trap 'kill "$APP_PID" "$XVFB_PID" 2>/dev/null || true' EXIT
+          APP_PID=""
+          trap 'if [ -n "$APP_PID" ]; then kill "$APP_PID" 2>/dev/null || true; fi; kill "$XVFB_PID" 2>/dev/null || true' EXIT
           sleep 2
 
           ./target/release/cloud-desktop > "$RUNNER_TEMP/cloud-desktop.log" 2>&1 &
@@ -67,7 +75,7 @@ jobs:
           ffmpeg -y -f x11grab -video_size 3840x2160 -framerate 1 -i :99.0+0,0 -frames:v 1 artifacts/cloud-desktop-landscape-4k.png
 
           # Library tour: navigate the real app's smart collections while the screen is captured.
-          ffmpeg -y -f x11grab -video_size 3840x2160 -framerate 60 -i :99.0+0,0 -t 12 -c:v libx264 -preset medium -crf 19 -pix_fmt yuv420p artifacts/cloud-library-tour-4k-60fps.mp4 &
+          ffmpeg -y -f x11grab -video_size 3840x2160 -framerate 60 -i :99.0+0,0 -t 12 -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p -movflags +faststart artifacts/cloud-library-tour-4k-60fps.mp4 &
           RECORDER=$!
           sleep 1
           xdotool mousemove 105 170 click 1
@@ -82,7 +90,7 @@ jobs:
           wait "$RECORDER"
 
           # Local intelligence tour: open exact duplicates and return to the main library.
-          ffmpeg -y -f x11grab -video_size 3840x2160 -framerate 60 -i :99.0+0,0 -t 12 -c:v libx264 -preset medium -crf 19 -pix_fmt yuv420p artifacts/cloud-duplicates-and-library-4k-60fps.mp4 &
+          ffmpeg -y -f x11grab -video_size 3840x2160 -framerate 60 -i :99.0+0,0 -t 12 -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p -movflags +faststart artifacts/cloud-duplicates-and-library-4k-60fps.mp4 &
           RECORDER=$!
           sleep 1
           xdotool mousemove 105 440 click 1
@@ -100,9 +108,12 @@ jobs:
             printf '%s ' "$(basename "$video")" >> artifacts/video-metadata.txt
             ffprobe -v error -select_streams v:0 -show_entries stream=width,height,avg_frame_rate -of csv=p=0 "$video" >> artifacts/video-metadata.txt
           done
+
+          ffmpeg -y -i artifacts/cloud-library-tour-4k-60fps.mp4 -filter_complex "[0:v]fps=12,scale=1280:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a" artifacts/cloud-library-tour-preview.gif
+          ffmpeg -y -i artifacts/cloud-duplicates-and-library-4k-60fps.mp4 -filter_complex "[0:v]fps=12,scale=1280:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a" artifacts/cloud-duplicates-and-library-preview.gif
       - uses: actions/upload-artifact@v7.0.1
         with:
-          name: cloud-0.4.1-demo-captures
+          name: cloud-0.4.2-demo-captures
           path: artifacts/
           if-no-files-found: error
           retention-days: 30
@@ -115,11 +126,14 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$GITHUB_REF_NAME" = "main" ]; then
-            echo "Run this capture workflow from the 0.4.1 feature branch, not main."
+            echo "Run this capture workflow from the 0.4.2 feature branch, not main."
             exit 1
           fi
           mkdir -p assets/screenshots
-          cp artifacts/cloud-desktop-landscape-4k.png assets/screenshots/cloud-desktop-0.4.1.png
+          mkdir -p assets/demos
+          cp artifacts/cloud-desktop-landscape-4k.png assets/screenshots/cloud-desktop-0.4.2.png
+          cp artifacts/cloud-library-tour-preview.gif assets/demos/cloud-library-tour-preview.gif
+          cp artifacts/cloud-duplicates-and-library-preview.gif assets/demos/cloud-collections-preview.gif
           python3 - <<'PY'
           import os
           from pathlib import Path
@@ -134,23 +148,30 @@ jobs:
               raise SystemExit("README demo output markers are missing")
           repo = os.environ["GITHUB_REPOSITORY"]
           run_url = f'{os.environ["GITHUB_SERVER_URL"]}/{repo}/actions/runs/{os.environ["GITHUB_RUN_ID"]}'
-          content = f"""{start}
+          content = f"""<!-- CLOUD_DEMO_OUTPUTS_START -->
           <div align="center">
-            <img src="assets/screenshots/cloud-desktop-0.4.1.png" width="100%" alt="Cloud 0.4.1 desktop captured from the running application at 3840 by 2160">
+            <img src="assets/screenshots/cloud-desktop-0.4.2.png" width="100%" alt="Cloud 0.4.2 desktop screenshot captured from the running application at 3840 by 2160">
+            <p><strong>Cloud 0.4.2 · Real desktop UI · 4K landscape</strong></p>
           </div>
 
-          **Real desktop walkthroughs:** [Library tour MP4]( {run_url} ) · [Duplicate detection and library MP4]( {run_url} )
+          ### Library walkthrough
+          <a href="{run_url}"><img src="assets/demos/cloud-library-tour-preview.gif" width="100%" alt="Animated preview of the Cloud file library walkthrough"></a>
 
-          The two MP4 files are attached to the linked Actions run as the `cloud-0.4.1-demo-captures` artifact. The capture job records 3840×2160 at a 60 fps target; actual render smoothness depends on the runner.
-          {end}"""
+          ### Smart collections and duplicate detection
+          <a href="{run_url}"><img src="assets/demos/cloud-collections-preview.gif" width="100%" alt="Animated preview of Cloud smart collections and duplicate detection"></a>
+
+          **Full-resolution recordings:** [Open the Actions run and download the `cloud-0.4.2-demo-captures` artifact]({run_url}) for both 3840×2160 MP4 walkthroughs and `ffprobe` metadata.
+
+          The capture uses a 60 fps encoding target. The exact frame rate is verified in `video-metadata.txt`; smoothness and unique rendered frames depend on the virtual runner.
+          <!-- CLOUD_DEMO_OUTPUTS_END -->"""
           text = text[:left] + content + text[right + len(end):]
           readme.write_text(text, encoding="utf-8")
           PY
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/screenshots/cloud-desktop-0.4.1.png README.md
+          git add assets/screenshots/cloud-desktop-0.4.2.png README.md
           if ! git diff --cached --quiet; then
-            git commit -m "docs: publish real Cloud 0.4.1 desktop screenshot"
+            git commit -m "docs: publish Cloud 0.4.2 4K demo media"
             git push origin "HEAD:$GITHUB_REF_NAME"
           fi

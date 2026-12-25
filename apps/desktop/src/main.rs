@@ -19,10 +19,10 @@ use rfd::AsyncFileDialog;
 
 fn main() -> iced::Result {
     iced::application(App::boot, App::update, App::view)
-        .title(|_| String::from("Cloud"))
+        .title(|_: &App| String::from("Cloud"))
         .window_size((1480.0, 920.0))
         .default_font(iced::font::Font::with_name(platform_font_name()))
-        .theme(|_| Theme::Light)
+        .theme(|_: &App| Theme::Light)
         .run()
 }
 
@@ -591,28 +591,13 @@ impl App {
     fn sidebar(&self) -> Element<'_, Message> {
         let nav_button =
             |label: &'static str, icon_name: &'static str, section: Section, active: bool| {
-                let icon_bytes: &[u8] = match icon_name {
-                    "all" => include_bytes!("../../../assets/tabler-layout-grid.svg"),
-                    "recent" => include_bytes!("../../../assets/tabler-clock.svg"),
-                    "favorite" => include_bytes!("../../../assets/tabler-star.svg"),
-                    "images" => include_bytes!("../../../assets/tabler-photo.svg"),
-                    "documents" => include_bytes!("../../../assets/tabler-file-text.svg"),
-                    "media" => include_bytes!("../../../assets/tabler-video.svg"),
-                    "duplicates" => include_bytes!("../../../assets/tabler-copy.svg"),
-                    "trash" => include_bytes!("../../../assets/tabler-trash.svg"),
-                    _ => include_bytes!("../../../assets/tabler-folder.svg"),
-                };
-                let icon = container(
-                    iced::widget::svg(iced::widget::svg::Handle::from_memory(icon_bytes.to_vec()))
-                        .width(Length::Fixed(21.0))
-                        .height(Length::Fixed(21.0)),
-                )
-                .padding(7)
-                .style(|_| {
-                    container::Style::default()
-                        .background(Color::from_rgb8(235, 244, 255))
-                        .border(Border::default().rounded(10.0))
-                });
+                let icon = container(phosphor_icon(icon_name, 21.0))
+                    .padding(7)
+                    .style(move |_| {
+                        container::Style::default()
+                            .background(icon_tile_color(icon_name))
+                            .border(Border::default().rounded(10.0))
+                    });
 
                 button(
                     row![
@@ -753,7 +738,7 @@ impl App {
                 text("Local-first · Sync not connected")
                     .size(10)
                     .color(Color::from_rgb8(151, 160, 175)),
-                text("Cloud Desktop · 0.4.1")
+                text("Cloud Desktop · 0.4.2")
                     .size(10)
                     .color(Color::from_rgb8(151, 160, 175)),
             ]
@@ -804,9 +789,16 @@ impl App {
         let add_label = if self.section == Section::Trash {
             "Back to Drive"
         } else if self.section == Section::Duplicates {
-            "↻  Scan again"
+            "Scan again"
         } else {
-            "＋  Add files"
+            "Add files"
+        };
+        let add_icon = if self.section == Section::Trash {
+            "folder"
+        } else if self.section == Section::Duplicates {
+            "refresh"
+        } else {
+            "upload"
         };
 
         let header = row![
@@ -818,13 +810,22 @@ impl App {
             ]
             .spacing(5),
             Space::new().width(Length::Fill),
-            text_input("Search files and folders", &self.search)
-                .on_input(Message::SearchChanged)
-                .width(Length::Fixed(260.0)),
-            button(text(add_label).size(12))
-                .style(button::primary)
-                .padding([10, 15])
-                .on_press(add_action),
+            row![
+                phosphor_icon("search", 16.0),
+                text_input("Search files and folders", &self.search)
+                    .on_input(Message::SearchChanged)
+                    .width(Length::Fixed(230.0)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            button(
+                row![phosphor_icon(add_icon, 17.0), text(add_label).size(12)]
+                    .spacing(7)
+                    .align_y(Alignment::Center),
+            )
+            .style(button::primary)
+            .padding([10, 15])
+            .on_press(add_action),
         ]
         .align_y(Alignment::Center)
         .spacing(12);
@@ -866,9 +867,13 @@ impl App {
                 .size(11)
                 .color(Color::from_rgb8(132, 145, 163)),
                 Space::new().width(Length::Fill),
-                button(text("↻").size(15))
-                    .style(button::text)
-                    .on_press(Message::Refresh),
+                button(
+                    row![phosphor_icon("refresh", 15.0), text("Refresh").size(11)]
+                        .spacing(5)
+                        .align_y(Alignment::Center),
+                )
+                .style(button::text)
+                .on_press(Message::Refresh),
             ]
             .spacing(10)
             .align_y(Alignment::Center)
@@ -884,13 +889,21 @@ impl App {
                 text_input("New folder name", &self.new_folder_name)
                     .on_input(Message::NewFolderNameChanged)
                     .width(Length::Fixed(165.0)),
-                button(text("＋ Folder").size(11))
-                    .style(button::secondary)
-                    .padding([8, 12])
-                    .on_press(Message::CreateFolder),
-                button(text("↻").size(15))
-                    .style(button::text)
-                    .on_press(Message::Refresh),
+                button(
+                    row![phosphor_icon("folder", 15.0), text("Folder").size(11)]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                )
+                .style(button::secondary)
+                .padding([8, 12])
+                .on_press(Message::CreateFolder),
+                button(
+                    row![phosphor_icon("refresh", 15.0), text("Refresh").size(11)]
+                        .spacing(5)
+                        .align_y(Alignment::Center),
+                )
+                .style(button::text)
+                .on_press(Message::Refresh),
             ]
             .spacing(8)
             .align_y(Alignment::Center)
@@ -1653,7 +1666,7 @@ async fn load_selection_data(
     is_file: bool,
     in_trash: bool,
 ) -> Result<(String, Vec<SnapshotEntry>, Option<Vec<u8>>), String> {
-    let vault = LocalVault::open(root)
+    let vault = LocalVault::open(root.clone())
         .await
         .map_err(|error| error.to_string())?;
 
@@ -1915,6 +1928,45 @@ fn valid_item_name(name: &str) -> bool {
         && !name.contains('\0')
 }
 
+fn icon_tile_color(kind: &str) -> Color {
+    match kind {
+        "all" => Color::from_rgb8(236, 244, 255),
+        "recent" => Color::from_rgb8(248, 250, 252),
+        "favorite" => Color::from_rgb8(255, 247, 237),
+        "images" => Color::from_rgb8(236, 253, 245),
+        "documents" => Color::from_rgb8(240, 249, 255),
+        "media" => Color::from_rgb8(245, 243, 255),
+        "duplicates" => Color::from_rgb8(248, 250, 252),
+        "trash" => Color::from_rgb8(255, 241, 242),
+        _ => Color::from_rgb8(236, 244, 255),
+    }
+}
+
+fn phosphor_icon(kind: &str, size: f32) -> Element<'static, Message> {
+    let (bytes, tint): (&[u8], [u8; 3]) = match kind {
+        "all" => (include_bytes!("../../../assets/phosphor-duotone/squares-four-duotone.svg"), [37, 99, 235]),
+        "recent" => (include_bytes!("../../../assets/phosphor-duotone/clock-counter-clockwise-duotone.svg"), [100, 116, 139]),
+        "favorite" | "star" => (include_bytes!("../../../assets/phosphor-duotone/star-duotone.svg"), [217, 119, 6]),
+        "images" => (include_bytes!("../../../assets/phosphor-duotone/image-duotone.svg"), [5, 150, 105]),
+        "documents" => (include_bytes!("../../../assets/phosphor-duotone/file-text-duotone.svg"), [14, 165, 233]),
+        "media" => (include_bytes!("../../../assets/phosphor-duotone/video-camera-duotone.svg"), [139, 92, 246]),
+        "duplicates" => (include_bytes!("../../../assets/phosphor-duotone/copy-duotone.svg"), [100, 116, 139]),
+        "trash" => (include_bytes!("../../../assets/phosphor-duotone/trash-duotone.svg"), [225, 29, 72]),
+        "folder" => (include_bytes!("../../../assets/phosphor-duotone/folder-duotone.svg"), [59, 130, 246]),
+        "search" => (include_bytes!("../../../assets/phosphor-duotone/magnifying-glass-duotone.svg"), [100, 116, 139]),
+        "refresh" => (include_bytes!("../../../assets/phosphor-duotone/arrows-clockwise-duotone.svg"), [100, 116, 139]),
+        "upload" => (include_bytes!("../../../assets/phosphor-duotone/cloud-arrow-up-duotone.svg"), [37, 99, 235]),
+        _ => (include_bytes!("../../../assets/phosphor-duotone/folder-duotone.svg"), [59, 130, 246]),
+    };
+    let hex = format!("#{:02X}{:02X}{:02X}", tint[0], tint[1], tint[2]);
+    let mut svg = String::from_utf8_lossy(bytes).into_owned();
+    svg = svg.replace("fill=\"currentColor\"", &format!("fill=\"{hex}\""));
+    iced::widget::svg(iced::widget::svg::Handle::from_memory(svg.into_bytes()))
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .into()
+}
+
 fn file_icon(entry: &CatalogEntry, size: f32) -> Element<'static, Message> {
     let extension = Path::new(&entry.name)
         .extension()
@@ -1932,59 +1984,59 @@ fn file_icon(entry: &CatalogEntry, size: f32) -> Element<'static, Message> {
     } else {
         match extension.as_str() {
             "pdf" => (
-                "#A9D7FF",
-                "#4C8FE8",
+                "#FDA4AF",
+                "#E11D48",
                 "PDF",
-                r##"<path d="M20 13h17l9 9v29H20V13Z" fill="#FFFFFF"/><path d="M37 13v10h9" fill="#DCEEFF"/><path d="M25 32h16M25 38h13M25 44h10" stroke="#4D91E8" stroke-width="2.6" stroke-linecap="round"/>"##,
+                r##"<path d="M20 13h17l9 9v29H20V13Z" fill="#FFFFFF"/><path d="M37 13v10h9" fill="#DCEEFF"/><path d="M25 32h16M25 38h13M25 44h10" stroke="#E11D48" stroke-width="2.6" stroke-linecap="round"/>"##,
             ),
             "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "bmp" | "heic" => (
-                "#BDE4FF",
-                "#4A9BEF",
+                "#A7F3D0",
+                "#059669",
                 "IMAGE",
-                r##"<rect x="16" y="15" width="32" height="32" rx="6" fill="#FFFFFF"/><circle cx="39" cy="24" r="4" fill="#72BDF5"/><path d="m19 42 10-11 7 7 5-5 6 9H19Z" fill="#9CCFFF"/>"##,
+                r##"<rect x="16" y="15" width="32" height="32" rx="6" fill="#FFFFFF"/><circle cx="39" cy="24" r="4" fill="#34D399"/><path d="m19 42 10-11 7 7 5-5 6 9H19Z" fill="#86EFAC"/>"##,
             ),
             "mp4" | "mov" | "mkv" | "webm" | "avi" => (
-                "#9ED6FF",
-                "#367FD8",
+                "#C4B5FD",
+                "#7C3AED",
                 "VIDEO",
-                r##"<rect x="15" y="17" width="34" height="29" rx="6" fill="#FFFFFF"/><path d="m28 23 14 8.5L28 40V23Z" fill="#4C91E8"/><path d="M18 20h5M18 42h5M42 20h4M42 42h4" stroke="#9ACBFA" stroke-width="2" stroke-linecap="round"/>"##,
+                r##"<rect x="15" y="17" width="34" height="29" rx="6" fill="#FFFFFF"/><path d="m28 23 14 8.5L28 40V23Z" fill="#7C3AED"/><path d="M18 20h5M18 42h5M42 20h4M42 42h4" stroke="#DDD6FE" stroke-width="2" stroke-linecap="round"/>"##,
             ),
             "mp3" | "wav" | "flac" | "aac" | "ogg" | "m4a" => (
-                "#A9D9FF",
-                "#4C90E2",
+                "#FDBA74",
+                "#EA580C",
                 "AUDIO",
-                r##"<path d="M31 17v22.5a6.5 6.5 0 1 1-4-6V23l19-4v17.5a6.5 6.5 0 1 1-4-6V17l-11 2Z" fill="#FFFFFF"/><path d="M34 24v4M38 22v7M42 21v8" stroke="#73B5F0" stroke-width="2" stroke-linecap="round"/>"##,
+                r##"<path d="M31 17v22.5a6.5 6.5 0 1 1-4-6V23l19-4v17.5a6.5 6.5 0 1 1-4-6V17l-11 2Z" fill="#FFFFFF"/><path d="M34 24v4M38 22v7M42 21v8" stroke="#EA580C" stroke-width="2" stroke-linecap="round"/>"##,
             ),
             "zip" | "7z" | "rar" | "tar" | "gz" => (
-                "#C3E2FF",
-                "#5C99E7",
+                "#FDE68A",
+                "#D97706",
                 "ARCHIVE",
-                r##"<path d="M22 14h20v36H22z" fill="#FFFFFF"/><path d="M30 14v5h4v5h-4v5h4v5h-4v5h4v5h-4v6" stroke="#4E91DF" stroke-width="3" stroke-linejoin="round"/><path d="M25 19h3M39 19h2" stroke="#A1CFFF" stroke-width="2" stroke-linecap="round"/>"##,
+                r##"<path d="M22 14h20v36H22z" fill="#FFFFFF"/><path d="M30 14v5h4v5h-4v5h4v5h-4v5h4v5h-4v6" stroke="#D97706" stroke-width="3" stroke-linejoin="round"/><path d="M25 19h3M39 19h2" stroke="#A1CFFF" stroke-width="2" stroke-linecap="round"/>"##,
             ),
             "rs" | "py" | "js" | "ts" | "go" | "toml" | "json" | "html" | "css" | "yaml"
             | "yml" => (
-                "#A6D4FF",
-                "#3F82DC",
+                "#C7D2FE",
+                "#4F46E5",
                 "CODE",
                 r##"<path d="m28 22-10 10 10 10M38 22l10 10-10 10M35 18l-6 28" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>"##,
             ),
             "csv" | "xls" | "xlsx" | "ods" => (
-                "#B6DEFF",
-                "#4F91DE",
+                "#86EFAC",
+                "#16A34A",
                 "SHEET",
-                r##"<rect x="17" y="15" width="31" height="34" rx="4" fill="#FFFFFF"/><path d="M17 26h31M17 37h31M28 26v23M38 26v23" stroke="#4C91DF" stroke-width="2"/>"##,
+                r##"<rect x="17" y="15" width="31" height="34" rx="4" fill="#FFFFFF"/><path d="M17 26h31M17 37h31M28 26v23M38 26v23" stroke="#16A34A" stroke-width="2"/>"##,
             ),
             "md" | "txt" | "doc" | "docx" | "rtf" | "odt" => (
-                "#B8E0FF",
-                "#508DDF",
+                "#BAE6FD",
+                "#0284C7",
                 "DOC",
-                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF"/><path d="M38 13v10h9" fill="#DCEEFF"/><path d="M26 31h15M26 37h15M26 43h11" stroke="#4B91E6" stroke-width="2.5" stroke-linecap="round"/>"##,
+                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF"/><path d="M38 13v10h9" fill="#DCEEFF"/><path d="M26 31h15M26 37h15M26 43h11" stroke="#0284C7" stroke-width="2.5" stroke-linecap="round"/>"##,
             ),
             _ => (
-                "#C8DFF5",
-                "#6A96C4",
+                "#CBD5E1",
+                "#64748B",
                 "FILE",
-                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF"/><path d="M38 13v10h9" fill="#E4F0FC"/><path d="M26 33h14M26 39h10" stroke="#7FA6CF" stroke-width="2.5" stroke-linecap="round"/>"##,
+                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF"/><path d="M38 13v10h9" fill="#E4F0FC"/><path d="M26 33h14M26 39h10" stroke="#64748B" stroke-width="2.5" stroke-linecap="round"/>"##,
             ),
         }
     };
