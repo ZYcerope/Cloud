@@ -2,34 +2,43 @@
 
 ## Status
 
-Cloud 0.1.1 is an engineering preview. The HTTP service exposes health and status only. There is no production account system, authentication, authorization, sharing model, remote upload endpoint or managed key lifecycle.
+Cloud 0.2.0 is a local-drive engineering milestone, not a hosted multi-user service. The desktop app stores files inside a per-user local vault. The HTTP service still exposes health and status only.
 
-Do not bind the preview service to a public interface or place it directly on the public internet.
+Do not bind the preview service to a public interface or expose it directly to the internet. No account authentication, remote object upload, sharing permissions or production authorization layer exists.
 
 ## Current safeguards
 
-- Local vault paths must be relative and cannot contain parent traversal components.
-- Existing parent directories are canonicalized and checked against the configured vault root.
-- Writes use a unique sibling temporary file and rename after a successful flush.
-- Transfer queues are bounded to limit memory growth.
-- Content checksums are used for integrity detection, not confidentiality.
+- Vault-relative paths reject absolute paths and parent traversal.
+- The vault root is canonicalized at startup.
+- Directory enumeration skips symbolic links rather than following them.
+- Parent directories are canonicalized and checked against the vault root before writes and file operations.
+- Imports reject an existing destination to avoid accidental overwrite.
+- File imports use a unique temporary sibling, bounded streaming copy, flush and rename.
+- Deletion of directories is non-recursive; non-empty folders are preserved.
+- The sync command queue is bounded.
 
-## Planned safeguards before remote sync
+## Important limitations
 
-- TLS for every network boundary.
-- Strong authentication and per-object authorization.
-- Short-lived, scoped upload/download capabilities.
-- Server-side validation of object size, chunk index and digest.
-- Encryption at rest and a documented client-side encryption design.
-- Key rotation, recovery and device revocation.
-- Replay protection, rate limits and abuse controls.
-- Audit events for sharing and permission changes.
-- Safe conflict resolution and immutable version identifiers.
-- Dependency scanning, fuzzing and security review.
+The current desktop vault is intended for the application's per-user data directory, not as a hardened sandbox against a hostile process running with the same operating-system account. Filesystem path checks can be subject to time-of-check/time-of-use races if another process actively replaces directories during an operation. This must be addressed before Cloud accepts untrusted concurrent writers or shared vault roots.
+
+Checksums detect content changes and transfer corruption; they do not encrypt data or authenticate a sender.
+
+## Required before remote sync
+
+- TLS on every network boundary.
+- Strong account authentication and per-object authorization.
+- Short-lived, narrowly scoped upload/download capabilities.
+- Server-side size, path, chunk-index and digest validation.
+- Authenticated encryption at rest and a reviewed client-side encryption design.
+- Key rotation, device revocation and safe recovery flows.
+- Replay protection, rate limits, quotas and abuse controls.
+- Immutable version identifiers and conflict-safe mutations.
+- Audit events for device, sharing and permission changes.
+- Dependency scanning, fuzzing, penetration testing and independent review.
 
 ## Data handling
 
-The product must never log file contents, access tokens, private keys or raw encryption material. Diagnostics should use stable opaque identifiers and redact user-controlled paths where possible.
+Never log file contents, access tokens, private keys or raw encryption material. Diagnostics should use stable opaque identifiers and redact user-controlled paths wherever possible.
 
 ## Reporting
 
