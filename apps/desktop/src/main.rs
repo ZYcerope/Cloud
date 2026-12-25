@@ -997,7 +997,7 @@ impl App {
                 "●  Local library ready"
             })
             .size(10)
-            .color(Color::from_rgb8(36, 177, 126)),
+            .color(Color::from_rgb8(52, 127, 231)),
             Space::new().width(Length::Fill),
             text(&self.status)
                 .size(10)
@@ -1093,7 +1093,7 @@ impl App {
             } else {
                 button(text(if entry.starred { "★" } else { "☆" }).size(17).color(
                     if entry.starred {
-                        Color::from_rgb8(225, 164, 48)
+                        Color::from_rgb8(52, 127, 231)
                     } else {
                         Color::from_rgb8(160, 166, 175)
                     },
@@ -2033,3 +2033,46 @@ fn relative_modified(timestamp_ms: u64) -> String {
         _ => format!("{} days ago", age / 86_400_000),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_thumbnail_is_cached_and_stays_within_preview_bounds() {
+        let root = std::env::temp_dir().join(format!(
+            "cloud-thumbnail-test-{}-{}",
+            std::process::id(),
+            unix_time_ms()
+        ));
+        std::fs::create_dir_all(&root).expect("test vault");
+        let source = root.join("sample.png");
+        image::DynamicImage::new_rgba8(640, 420)
+            .save(&source)
+            .expect("sample image");
+
+        let first = create_image_thumbnail(&root, "sample.png")
+            .expect("thumbnail generation")
+            .expect("thumbnail bytes");
+        let dimensions = image::image_dimensions_from_memory(&first)
+            .expect("thumbnail dimensions");
+        assert!(dimensions.0 <= 360);
+        assert!(dimensions.1 <= 220);
+
+        let second = create_image_thumbnail(&root, "sample.png")
+            .expect("cached thumbnail")
+            .expect("cached bytes");
+        assert_eq!(first, second);
+
+        std::fs::remove_dir_all(root).expect("remove test vault");
+    }
+
+    #[test]
+    fn previewable_text_is_limited_to_known_text_extensions() {
+        assert!(is_previewable_text("notes.md"));
+        assert!(is_previewable_text("src/main.rs"));
+        assert!(!is_previewable_text("script.exe"));
+        assert!(!is_previewable_text("photo.png"));
+    }
+}
+
