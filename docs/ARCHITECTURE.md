@@ -58,7 +58,7 @@ A rename updates the path prefix in the same metadata catalog so directory desce
 
 The local vault owns filesystem paths. Imports use bounded streaming copy through a temporary sibling and install the destination only after writing completes. Existing destinations are rejected instead of silently overwritten. Directory enumeration skips symlinks and limits a snapshot to 2,000 entries. Empty directories can be removed, while non-empty directories are deliberately preserved.
 
-## Future sync data path
+## Recoverable local trash\n\nDeleted items are moved into the vault's hidden `.cloud/trash` directory. A UUID-named sidecar stores the original vault-relative path; it is not mixed into the normal catalog scan. Restore validates the stored path, recreates a missing parent directory when needed, and refuses to overwrite an existing destination. Permanent deletion removes files or empty directories only. Trash stays on the same device and is not a backup.\n\n## Future sync data path
 
 ### Upload
 
