@@ -25,7 +25,8 @@ enum Message {
     SearchChanged(String),
     NewFolderNameChanged(String),
     RenameNameChanged(String),
-    OpenEntry(String, bool),
+    SelectEntry(String),
+    EnterDirectory(String),
     NavigateTo(PathBuf),
     NavigateRoot,
     NavigateUp,
@@ -123,20 +124,19 @@ impl App {
                 self.rename_name = name;
                 Task::none()
             }
-            Message::OpenEntry(path, is_directory) => {
-                if is_directory {
-                    self.current_dir = PathBuf::from(path);
-                    self.selected = None;
-                    self.search.clear();
-                    self.loading = true;
-                    self.refresh_task()
-                } else {
-                    self.selected = Some(path.clone());
-                    if let Some(entry) = self.listing.entries.iter().find(|entry| entry.relative_path == path) {
-                        self.rename_name = entry.name.clone();
-                    }
-                    Task::none()
+            Message::SelectEntry(path) => {
+                self.selected = Some(path.clone());
+                if let Some(entry) = self.listing.entries.iter().find(|entry| entry.relative_path == path) {
+                    self.rename_name = entry.name.clone();
                 }
+                Task::none()
+            }
+            Message::EnterDirectory(path) => {
+                self.current_dir = PathBuf::from(path);
+                self.selected = None;
+                self.search.clear();
+                self.loading = true;
+                self.refresh_task()
             }
             Message::NavigateTo(path) => {
                 self.current_dir = path;
@@ -355,7 +355,7 @@ impl App {
             text_input("Search this folder", &self.search)
                 .on_input(Message::SearchChanged)
                 .width(Length::Fixed(250.0)),
-            button(text("Upload files").size(12))
+            button(text("Add files").size(12))
                 .style(button::primary)
                 .on_press(Message::PickFiles),
         ]
@@ -429,7 +429,7 @@ impl App {
             )
             .width(Length::Fill)
             .style(if is_selected { button::secondary } else { button::text })
-            .on_press(Message::OpenEntry(entry.relative_path.clone(), entry.is_directory));
+            .on_press(Message::SelectEntry(entry.relative_path.clone()));
             file_rows = file_rows.push(row_button);
         }
 
@@ -475,6 +475,17 @@ impl App {
                 text(if selected.is_directory { "▰" } else { file_symbol(&selected.name) }).size(34),
                 text(selected.name.clone()).size(17),
                 text(if selected.is_directory { "Folder" } else { file_type_label(&selected.name) }).size(11),
+                if selected.is_directory {
+                    button(text("Open folder").size(11))
+                        .style(button::secondary)
+                        .width(Length::Fill)
+                        .on_press(Message::EnterDirectory(selected.relative_path.clone()))
+                } else {
+                    button(text("File preview unavailable").size(10))
+                        .style(button::text)
+                        .width(Length::Fill)
+                        .on_press(Message::Refresh)
+                },
                 text(format!("Size · {}", if selected.is_directory { "—".to_owned() } else { format_size(selected.size_bytes) })).size(11),
                 text(format!("Modified · {}", relative_modified(selected.modified_unix_ms))).size(11),
                 Space::new().height(10),
