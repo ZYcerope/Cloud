@@ -9,4 +9,5 @@ description = "Streaming primitives and content-integrity utilities for Cloud"
 
 [dependencies]
 blake3.workspace = true
+fastcdc.workspace = true
 tokio.workspace = true
