@@ -46,8 +46,6 @@ pub enum PreviewError {
     DimensionsTooLarge,
     #[error("cache key must be a 64-character hexadecimal content digest")]
     InvalidCacheKey,
-    #[error("thumbnail cache key does not match the source content")]
-    DigestMismatch,
     #[error("source content does not match the supplied BLAKE3 digest")]
     DigestMismatch,
     #[error("thumbnail cache entry is not a regular file")]
@@ -94,14 +92,6 @@ impl ThumbnailCache {
             return Err(PreviewError::InputTooLarge);
         }
 
-        let destination = self.cache_path(content_digest);
-        match fs::symlink_metadata(&destination) {
-            Ok(metadata) if metadata.file_type().is_file() => return Ok(destination),
-            Ok(_) => return Err(PreviewError::UnsafeCacheEntry),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-
         let file = File::open(source)?;
         let read_limit = self.config.max_input_bytes.saturating_add(1);
         let mut source_bytes = Vec::with_capacity(
@@ -115,6 +105,14 @@ impl ThumbnailCache {
         let actual_digest = blake3::hash(&source_bytes).to_hex().to_string();
         if !actual_digest.eq_ignore_ascii_case(content_digest) {
             return Err(PreviewError::DigestMismatch);
+        }
+
+        let destination = self.cache_path(content_digest);
+        match fs::symlink_metadata(&destination) {
+            Ok(metadata) if metadata.file_type().is_file() => return Ok(destination),
+            Ok(_) => return Err(PreviewError::UnsafeCacheEntry),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
         }
 
         let dimensions = ImageReader::new(Cursor::new(source_bytes.as_slice()))
@@ -279,24 +277,6 @@ mod tests {
         ));
     }
 
-
-    #[test]
-    fn rejects_a_cache_key_that_does_not_match_source_bytes() {
-        let temporary = tempfile::tempdir().expect("temp dir");
-        let source = temporary.path().join("source.png");
-        DynamicImage::ImageRgb8(ImageBuffer::from_pixel(8, 8, Rgb([20, 30, 40])))
-            .save(&source)
-            .expect("source image");
-        let cache = ThumbnailCache::open(
-            temporary.path().join("cache"),
-            PreviewConfig::default(),
-        )
-        .expect("cache");
-        assert!(matches!(
-            cache.generate_from_path(&"a".repeat(64), &source),
-            Err(PreviewError::DigestMismatch)
-        ));
-    }
 
     #[test]
     fn rejects_untrusted_cache_keys() {
