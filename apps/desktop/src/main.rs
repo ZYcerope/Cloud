@@ -1804,7 +1804,9 @@ async fn import_files(
         }
     }
 
-    if imported > 0 && let Some(catalog) = catalog {
+    if imported > 0
+        && let Some(catalog) = catalog
+    {
         tokio::task::spawn_blocking(move || {
             for relative_path in imported_paths {
                 catalog
@@ -1829,11 +1831,15 @@ fn default_vault_root() -> PathBuf {
         return PathBuf::from(path);
     }
 
-    if cfg!(target_os = "windows") && let Some(local) = env::var_os("LOCALAPPDATA") {
+    if cfg!(target_os = "windows")
+        && let Some(local) = env::var_os("LOCALAPPDATA")
+    {
         return PathBuf::from(local).join("Cloud").join("Vault");
     }
 
-    if cfg!(target_os = "macos") && let Some(home) = env::var_os("HOME") {
+    if cfg!(target_os = "macos")
+        && let Some(home) = env::var_os("HOME")
+    {
         return PathBuf::from(home)
             .join("Library")
             .join("Application Support")
@@ -1956,7 +1962,10 @@ async fn load_selection_data(
         None
     };
 
-    if is_file && !in_trash && let Some(catalog) = catalog {
+    if is_file
+        && !in_trash
+        && let Some(catalog) = catalog
+    {
         let recent_path = path.clone();
         tokio::task::spawn_blocking(move || {
             catalog
