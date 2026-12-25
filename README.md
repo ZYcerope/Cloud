@@ -60,6 +60,8 @@ Screenshots and the screen recording are captured from the running desktop appli
 
 ![Cloud desktop library](docs/media/cloud-library.png)
 
+![Cloud recent files](docs/media/cloud-recents.png)
+
 ![Cloud favorites](docs/media/cloud-favorites.png)
 
 <video controls width="100%" src="docs/media/cloud-demo.mp4"></video>
