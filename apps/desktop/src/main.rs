@@ -1363,28 +1363,6 @@ fn file_type_label(name: &str) -> &'static str {
     }
 }
 
-#[cfg(test)]
-mod icon_tests {
-    use super::file_icon_path;
-
-    #[test]
-    fn common_file_types_have_distinct_color_icons() {
-        assert_eq!(file_icon_path("Quarterly.PDF", false), "assets/icons/pdf.svg");
-        assert_eq!(file_icon_path("portrait.HEIC", false), "assets/icons/image.svg");
-        assert_eq!(file_icon_path("launch.MP4", false), "assets/icons/video.svg");
-        assert_eq!(file_icon_path("theme.FLAC", false), "assets/icons/audio.svg");
-        assert_eq!(file_icon_path("backup.ZIP", false), "assets/icons/archive.svg");
-        assert_eq!(file_icon_path("main.RS", false), "assets/icons/code.svg");
-        assert_eq!(file_icon_path("budget.XLSX", false), "assets/icons/spreadsheet.svg");
-        assert_eq!(file_icon_path("slides.PPTX", false), "assets/icons/presentation.svg");
-    }
-
-    #[test]
-    fn folders_and_unknown_files_have_safe_fallbacks() {
-        assert_eq!(file_icon_path("Photos", true), "assets/icons/folder.svg");
-        assert_eq!(file_icon_path("data.unknown", false), "assets/icons/files.svg");
-    }
-}
 
 fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
@@ -1416,3 +1394,25 @@ fn relative_modified(timestamp_ms: u64) -> String {
     }
 }
 
+#[cfg(test)]
+mod icon_tests {
+    use super::file_icon_path;
+
+    #[test]
+    fn common_file_types_have_distinct_color_icons() {
+        assert_eq!(file_icon_path("Quarterly.PDF", false), "assets/icons/pdf.svg");
+        assert_eq!(file_icon_path("portrait.HEIC", false), "assets/icons/image.svg");
+        assert_eq!(file_icon_path("launch.MP4", false), "assets/icons/video.svg");
+        assert_eq!(file_icon_path("theme.FLAC", false), "assets/icons/audio.svg");
+        assert_eq!(file_icon_path("backup.ZIP", false), "assets/icons/archive.svg");
+        assert_eq!(file_icon_path("main.RS", false), "assets/icons/code.svg");
+        assert_eq!(file_icon_path("budget.XLSX", false), "assets/icons/spreadsheet.svg");
+        assert_eq!(file_icon_path("slides.PPTX", false), "assets/icons/presentation.svg");
+    }
+
+    #[test]
+    fn folders_and_unknown_files_have_safe_fallbacks() {
+        assert_eq!(file_icon_path("Photos", true), "assets/icons/folder.svg");
+        assert_eq!(file_icon_path("data.unknown", false), "assets/icons/files.svg");
+    }
+}
