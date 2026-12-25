@@ -591,46 +591,46 @@ impl App {
     fn sidebar(&self) -> Element<'_, Message> {
         let nav_button =
             |label: &'static str, icon_name: &'static str, section: Section, active: bool| {
-            let icon_bytes: &[u8] = match icon_name {
-                "all" => include_bytes!("../../../assets/tabler-layout-grid.svg"),
-                "recent" => include_bytes!("../../../assets/tabler-clock.svg"),
-                "favorite" => include_bytes!("../../../assets/tabler-star.svg"),
-                "images" => include_bytes!("../../../assets/tabler-photo.svg"),
-                "documents" => include_bytes!("../../../assets/tabler-file-text.svg"),
-                "media" => include_bytes!("../../../assets/tabler-video.svg"),
-                "duplicates" => include_bytes!("../../../assets/tabler-copy.svg"),
-                "trash" => include_bytes!("../../../assets/tabler-trash.svg"),
-                _ => include_bytes!("../../../assets/tabler-folder.svg"),
-            };
-            let icon = container(
-                iced::widget::svg(iced::widget::svg::Handle::from_memory(icon_bytes.to_vec()))
-                    .width(Length::Fixed(21.0))
-                    .height(Length::Fixed(21.0)),
-            )
-            .padding(7)
-            .style(|_| {
-                container::Style::default()
-                    .background(Color::from_rgb8(235, 244, 255))
-                    .border(Border::default().rounded(10.0))
-            });
+                let icon_bytes: &[u8] = match icon_name {
+                    "all" => include_bytes!("../../../assets/tabler-layout-grid.svg"),
+                    "recent" => include_bytes!("../../../assets/tabler-clock.svg"),
+                    "favorite" => include_bytes!("../../../assets/tabler-star.svg"),
+                    "images" => include_bytes!("../../../assets/tabler-photo.svg"),
+                    "documents" => include_bytes!("../../../assets/tabler-file-text.svg"),
+                    "media" => include_bytes!("../../../assets/tabler-video.svg"),
+                    "duplicates" => include_bytes!("../../../assets/tabler-copy.svg"),
+                    "trash" => include_bytes!("../../../assets/tabler-trash.svg"),
+                    _ => include_bytes!("../../../assets/tabler-folder.svg"),
+                };
+                let icon = container(
+                    iced::widget::svg(iced::widget::svg::Handle::from_memory(icon_bytes.to_vec()))
+                        .width(Length::Fixed(21.0))
+                        .height(Length::Fixed(21.0)),
+                )
+                .padding(7)
+                .style(|_| {
+                    container::Style::default()
+                        .background(Color::from_rgb8(235, 244, 255))
+                        .border(Border::default().rounded(10.0))
+                });
 
-            button(
-                row![
-                    icon,
-                    text(label).size(13).color(Color::from_rgb8(48, 55, 66))
-                ]
-                .spacing(11)
-                .align_y(Alignment::Center),
-            )
-            .width(Length::Fill)
-            .padding([7, 9])
-            .style(if active {
-                button::secondary
-            } else {
-                button::text
-            })
-            .on_press(Message::SectionChanged(section))
-        };
+                button(
+                    row![
+                        icon,
+                        text(label).size(13).color(Color::from_rgb8(48, 55, 66))
+                    ]
+                    .spacing(11)
+                    .align_y(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([7, 9])
+                .style(if active {
+                    button::secondary
+                } else {
+                    button::text
+                })
+                .on_press(Message::SectionChanged(section))
+            };
 
         let storage_card = container(
             column![
