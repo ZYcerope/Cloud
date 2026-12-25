@@ -1,13 +1,39 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">Cloud</title>
-  <desc id="desc">A cloud outline with three connected storage nodes on a white field.</desc>
-  <rect width="512" height="512" rx="112" fill="#FFFFFF"/>
-  <path d="M145 333h218a75 75 0 0 0 2-150 111 111 0 0 0-210-12 82 82 0 0 0-10 162Z"
-        fill="none" stroke="#15171A" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M184 333v-37m72 37v-63m72 63v-37"
-        fill="none" stroke="#3978F6" stroke-width="15" stroke-linecap="round"/>
-  <circle cx="184" cy="282" r="13" fill="#3978F6"/>
-  <circle cx="256" cy="256" r="13" fill="#3978F6"/>
-  <circle cx="328" cy="282" r="13" fill="#3978F6"/>
-  <path d="M184 397h144" fill="none" stroke="#D9DEE7" stroke-width="10" stroke-linecap="round"/>
+  <title id="title">Cloud app icon</title>
+  <desc id="desc">A layered blue, cyan and violet cloud mark with a bright storage core.</desc>
+  <defs>
+    <linearGradient id="cloud" x1="92" y1="100" x2="416" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#66D9FF"/>
+      <stop offset=".48" stop-color="#478CFF"/>
+      <stop offset="1" stop-color="#7865F5"/>
+    </linearGradient>
+    <linearGradient id="front" x1="146" y1="246" x2="366" y2="398" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".98"/>
+      <stop offset="1" stop-color="#DDEBFF" stop-opacity=".88"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="170" y1="120" x2="340" y2="250" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="core" x1="188" y1="320" x2="324" y2="418" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#48C9FF"/>
+      <stop offset=".5" stop-color="#4E83FF"/>
+      <stop offset="1" stop-color="#8A6CF7"/>
+    </linearGradient>
+    <filter id="shadow" x="44" y="66" width="424" height="392" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="#FFFFFF"/>
+  <ellipse cx="258" cy="390" rx="145" ry="32" fill="#527DDF" opacity=".14" filter="url(#shadow)"/>
+  <path d="M124 343c-38-7-65-40-65-79 0-43 34-78 77-80 12-63 67-108 133-108 70 0 128 51 139 118 45 3 81 41 81 87 0 48-39 88-88 88H124v-26Z" fill="url(#cloud)"/>
+  <path d="M136 224c12-56 62-96 121-96 57 0 106 38 119 91" fill="none" stroke="url(#shine)" stroke-width="22" stroke-linecap="round"/>
+  <path d="M111 344c0-54 44-98 98-98 18 0 35 5 49 14 16-26 45-43 78-43 51 0 93 42 93 93 0 51-42 93-93 93H209c-54 0-98-44-98-98Z" fill="url(#front)" opacity=".95"/>
+  <path d="M178 345h154" stroke="url(#core)" stroke-width="22" stroke-linecap="round"/>
+  <path d="M204 345v-33m51 33v-58m51 58v-33" stroke="url(#core)" stroke-width="17" stroke-linecap="round"/>
+  <circle cx="204" cy="303" r="11" fill="#42C5F5"/>
+  <circle cx="255" cy="274" r="11" fill="#4E8EFF"/>
+  <circle cx="306" cy="303" r="11" fill="#7C6CF4"/>
+  <path d="m384 123 8-19 8 19 19 8-19 8-8 19-8-19-19-8 19-8Z" fill="#FFD36A"/>
+  <circle cx="112" cy="158" r="8" fill="#79DDFB"/>
 </svg>
