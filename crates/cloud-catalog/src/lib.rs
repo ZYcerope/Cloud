@@ -11,7 +11,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -129,8 +129,7 @@ impl Catalog {
         let root = fs::canonicalize(root.as_ref())?;
         let generation = Uuid::new_v4().to_string();
         let mut connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
-        let transaction =
-            connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut insert = transaction.prepare_cached(
             "INSERT INTO files (
                 id, relative_path, parent_path, name, is_directory, size_bytes,
@@ -224,9 +223,7 @@ impl Catalog {
     ) -> Result<CatalogListing, CatalogError> {
         let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
         let ordering = match view {
-            CatalogView::All => {
-                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE"
-            }
+            CatalogView::All => "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE",
             CatalogView::Recent => "last_activity_unix_ms DESC, name COLLATE NOCASE",
             CatalogView::Favorites => {
                 "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE"
@@ -244,10 +241,24 @@ impl Catalog {
              LIMIT ?5"
         );
         let mut statement = connection.prepare(&sql)?;
-        let recent = if view == CatalogView::Recent { 1_i64 } else { 0_i64 };
-        let favorites = if view == CatalogView::Favorites { 1_i64 } else { 0_i64 };
+        let recent = if view == CatalogView::Recent {
+            1_i64
+        } else {
+            0_i64
+        };
+        let favorites = if view == CatalogView::Favorites {
+            1_i64
+        } else {
+            0_i64
+        };
         let rows = statement.query_map(
-            params![parent_path, query.trim(), recent, favorites, MAX_LIST_ENTRIES as i64 + 1],
+            params![
+                parent_path,
+                query.trim(),
+                recent,
+                favorites,
+                MAX_LIST_ENTRIES as i64 + 1
+            ],
             row_to_entry,
         )?;
         let mut entries = rows.collect::<Result<Vec<_>, _>>()?;
@@ -480,9 +491,7 @@ mod tests {
         let favorites = catalog
             .list(None, "", CatalogView::Favorites)
             .expect("favorites");
-        let recent = catalog
-            .list(None, "", CatalogView::Recent)
-            .expect("recent");
+        let recent = catalog.list(None, "", CatalogView::Recent).expect("recent");
         assert_eq!(favorites.entries[0].name, "brief.md");
         assert_eq!(recent.entries[0].last_activity_unix_ms, 1234);
     }
@@ -499,12 +508,8 @@ mod tests {
         catalog.scan_root(&root).expect("first scan");
         fs::remove_file(file).expect("remove source");
         catalog.scan_root(&root).expect("second scan");
-        assert!(catalog
-            .get("remove-me.txt")
-            .expect("lookup")
-            .is_none());
+        assert!(catalog.get("remove-me.txt").expect("lookup").is_none());
     }
-
 
     #[test]
     fn rename_preserves_favorites_and_recent_activity() {
@@ -525,7 +530,10 @@ mod tests {
         catalog
             .rename_prefix("before", "after")
             .expect("rename catalog path");
-        let renamed = catalog.get("after/notes.md").expect("query").expect("entry");
+        let renamed = catalog
+            .get("after/notes.md")
+            .expect("query")
+            .expect("entry");
         assert!(renamed.starred);
         assert_eq!(renamed.last_activity_unix_ms, 9876);
         assert_eq!(renamed.parent_path, "after");
@@ -543,9 +551,7 @@ mod tests {
         let catalog =
             Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog opens");
         catalog.scan_root(&root).expect("scan");
-        let listing = catalog
-            .list(Some(""), "", CatalogView::All)
-            .expect("list");
+        let listing = catalog.list(Some(""), "", CatalogView::All).expect("list");
         assert_eq!(listing.entries.len(), MAX_LIST_ENTRIES);
         assert!(listing.truncated);
     }
