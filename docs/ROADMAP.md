@@ -32,7 +32,7 @@ Milestones are targets, not promises. A feature is complete only when implementa
 - [x] Run scans and database operations away from UI updates
 - [x] Storage usage summary and bounded catalog snapshots
 
-## 0.4 — incremental local sync foundation
+## 0.4.0 — desktop experience and recoverable local trash\n\n- [x] White iCloud-inspired desktop layout and refined typography\n- [x] Colorful SVG brand identity and file-type icon system\n- [x] Recently Deleted with path-preserving restore\n- [x] Collision-safe restore and guarded permanent deletion\n\n## 0.5 — incremental local sync foundation
 
 - [ ] Native filesystem watcher adapters
 - [ ] Debounced reconciliation and missed-event recovery scans
@@ -41,7 +41,7 @@ Milestones are targets, not promises. A feature is complete only when implementa
 - [ ] File previews and virtualized large-directory rendering
 - [ ] Keyboard navigation, accessibility and localization pass
 
-## 0.5 — private multi-device sync
+## 0.6 — private multi-device sync
 
 - [ ] Versioned account and authentication protocol
 - [ ] Device enrollment, naming and revocation
@@ -53,7 +53,7 @@ Milestones are targets, not promises. A feature is complete only when implementa
 - [ ] Conflict detection, version history and tombstones
 - [ ] TLS, scoped authorization, quotas and abuse controls
 
-## 0.6 — collaboration
+## 0.7 — collaboration
 
 - [ ] Shared folders and scoped permissions
 - [ ] Link sharing with expiry and revocation
