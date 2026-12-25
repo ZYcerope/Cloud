@@ -18,7 +18,7 @@
 
 Cloud is a Rust-first desktop drive built around local-first access, predictable resource use and a quiet, white file-management interface. Its visual direction takes inspiration from iCloud Drive: simple navigation, restrained separators, clear file hierarchy and details that stay out of the way.
 
-**0.2.0 is the first usable local-drive milestone.** The desktop no longer displays hard-coded sample files. It opens a real local vault, enumerates folders, imports files through the native file picker, creates folders, renames files and safely removes files. Large imports go through the streaming storage path rather than being loaded entirely into memory.
+**0.2.0 is the first usable local-drive milestone.** The desktop no longer displays hard-coded sample files. It opens a real local vault, enumerates folders, imports files through the native file picker, creates folders, selects and opens folders, renames files or folders, and safely removes files or empty folders. Large imports go through the streaming storage path rather than being loaded entirely into memory.
 
 Cloud is **not yet a hosted multi-device cloud service**. Accounts, remote object storage, network transfers, background device sync, sharing and end-to-end encryption are not implemented. The UI clearly reports that remote sync is not connected.
 
@@ -41,7 +41,7 @@ Cloud is **not yet a hosted multi-device cloud service**. Accounts, remote objec
 | Real local vault and directory enumeration | Implemented |
 | Native multi-file picker | Implemented |
 | Streaming import with atomic writes | Implemented |
-| Create folders and rename files | Implemented |
+| Create folders and rename files or folders | Implemented |
 | Delete files and empty directories | Implemented |
 | Confirmation before delete | Implemented |
 | Current-folder search and file details | Implemented |
