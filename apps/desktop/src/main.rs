@@ -1179,8 +1179,6 @@ impl App {
     }
 }
 
-
-
 async fn load_trash(catalog: Catalog, root: PathBuf, search: String) -> Result<LoadedData, String> {
     let stats =
         tokio::task::spawn_blocking(move || catalog.stats().map_err(|error| error.to_string()))
@@ -1514,4 +1512,3 @@ fn relative_modified(timestamp_ms: u64) -> String {
         _ => format!("{} days ago", age / 86_400_000),
     }
 }
-
