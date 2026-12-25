@@ -1028,7 +1028,9 @@ mod tests {
     #[tokio::test]
     async fn snapshots_restore_previous_content_and_preserve_current_version() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let vault = LocalVault::open(directory.path()).await.expect("vault opens");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
         vault
             .write_atomic("notes.md", b"version one")
             .await
@@ -1066,7 +1068,10 @@ mod tests {
         let vault = LocalVault::open(directory.path())
             .await
             .expect("vault opens");
-        vault.write_atomic("history.txt", b"version-0").await.expect("initial file");
+        vault
+            .write_atomic("history.txt", b"version-0")
+            .await
+            .expect("initial file");
 
         let mut snapshots = Vec::new();
         for index in 0..MAX_SNAPSHOTS_PER_FILE {
@@ -1083,7 +1088,11 @@ mod tests {
         }
 
         assert_eq!(
-            vault.list_snapshots("history.txt").await.expect("list").len(),
+            vault
+                .list_snapshots("history.txt")
+                .await
+                .expect("list")
+                .len(),
             MAX_SNAPSHOTS_PER_FILE
         );
 
