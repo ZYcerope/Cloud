@@ -859,7 +859,7 @@ pub fn default_catalog_path() -> PathBuf {
             })
             .unwrap_or_else(std::env::temp_dir)
             .join("Cloud")
-            .join("catalog.sqlite3");
+            .join("catalog.sqlite3")
     }
 
     #[cfg(not(any(unix, target_os = "windows")))]
