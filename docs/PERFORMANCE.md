@@ -1,71 +1,87 @@
 # Performance engineering
 
-## Performance contract
+## Performance policy
 
-Cloud optimizes for stable latency, bounded memory and predictable throughput rather than a single synthetic maximum.
+Cloud optimizes for low idle activity, stable interaction latency and bounded memory. A single high throughput number is not enough to establish that a desktop drive feels fast.
 
-No claim that Cloud is faster than iCloud, Syncthing, Seafile or another file manager is made until equivalent workloads are measured on equivalent hardware.
+All values below are proposed release budgets, not measured results. The current 0.1.4 branch must pass the test matrix before a result is published.
+
+## Proposed desktop budgets
+
+| Metric | Proposed budget | Measurement |
+|---|---:|---|
+| Idle CPU after warm up | Median below 0.5%; p95 below 1% | Five minute sample with no filesystem changes |
+| Idle memory | Below 180 MiB RSS target | Fresh launch after indexing settles |
+| UI frame pacing | p95 frame interval at or below 16.7 ms | 60 Hz display, scroll and selection workload |
+| Search responsiveness | p95 below 50 ms | 100,000 indexed entries on reference NVMe |
+| Watcher update visibility | p95 below 300 ms | Local create, rename and save event |
+| Chunk memory | At most one configured FastCDC chunk buffer | Stream 10 GiB test input |
+| Retry queue | Bounded memory under prolonged server outage | Simulated unavailable server |
+
+Budgets are goals for a named reference machine, not universal guarantees. A screenshot or a 60 fps video file proves recording cadence, not that the app rendered every frame at 60 fps. Frame pacing must be measured independently.
+
+## Reference hardware
+
+A reference baseline should include a recent mobile CPU with integrated graphics, 16 to 32 GiB RAM and an NVMe SSD. No discrete GPU should be required for file browsing, metadata work, hashing, encryption or previews.
+
+Record the exact CPU, RAM configuration, storage, operating system, graphics backend, power mode and display refresh rate with every run. Also run an entry level machine and a large vault workload.
 
 ## Current resource limits
 
-| Area | Bound | Rationale |
+| Area | Bound | Purpose |
 |---|---:|---|
-| Watcher MPSC channel | 512 messages in the desktop subscription | Prevent an unbounded event backlog |
-| Debounce window | 250 ms | Coalesce bursty save/rename events |
-| Watcher output batch | 2,048 changes | Convert large bursts into a full reconciliation |
-| Catalog result snapshot | 2,000 rows | Bound metadata allocation and UI layout |
-| Indexed vault entries | 1,000,000 | Fail safely rather than allow an unbounded catalog scan |
-| AEAD plaintext chunk | 8 MiB | Bound per-chunk encryption buffers |\n| FastCDC average chunk | 1 MiB | Starting point for incremental transfer; tune with real datasets |\n| FastCDC maximum chunk | 4 MiB | Bound one content-defined chunk buffer |
-| Thumbnail source file | 32 MiB | Reject large/untrusted image inputs |
-| Thumbnail source dimensions | 4,096 px maximum side and 16 million pixels total | Reject unusually large images before full decode |
-| Thumbnail target | 512 px maximum dimension | Keep preview derivatives compact |
-| Thumbnail cache | 256 MiB | Prevent unbounded disk growth |
-| Journal scheduler batch | 1,000 rows | Bound dispatch work per pass |
-| Journal retry budget | 12 attempts, capped 15 minutes | Avoid permanent retry storms |
+| Watcher queue | 512 messages in desktop subscription | Prevent unbounded event backlog |
+| Debounce | 250 ms | Coalesce bursty saves |
+| Watcher batch | 2,048 changes | Fall back to reconciliation for large bursts |
+| Catalog result snapshot | 2,000 rows | Limit UI snapshot size |
+| Indexed entries | 1,000,000 | Fail safely instead of unbounded catalog growth |
+| AEAD plaintext chunk | 8 MiB | Bound crypto memory |
+| FastCDC minimum | 256 KiB | Default lower chunk boundary |
+| FastCDC average | 1 MiB | Default average target |
+| FastCDC maximum | 4 MiB | Bound chunk buffer |
+| Thumbnail source | 32 MiB | Reject oversized image input |
+| Thumbnail source dimensions | 4,096 px maximum side; 16 million pixels | Limit decoder work |
+| Thumbnail target | 512 px | Keep local derivatives compact |
+| Thumbnail cache | 256 MiB | Bound disk use |
+| Scheduler batch | 1,000 journal entries | Bound dispatch work |
+| Retry budget | 12 attempts, capped at 15 minutes | Avoid a hot retry loop |
 
-These are current implementation constants, not measured optimal values.
+## Idle behavior
 
-## Current design choices
+- Use event driven monitoring during normal operation.
+- Do not keep a polling loop active while the app is idle.
+- Use a jittered reconciliation schedule and a full reconciliation after watcher restart, sleep/wake or overflow.
+- Reconcile only metadata first. Rehash file content only when size, timestamps or a stronger file identity indicate a change.
+- Pause non urgent thumbnails and deep hashing on battery saver or low power mode.
+- Apply back pressure rather than accumulating work in memory.
+- Do not wake the network stack when there are no due operations.
 
-| Choice | Rationale | Trade-off |
-|---|---|---|
-| Native filesystem watcher | Low-latency hints for local changes | Platform events can be coalesced, lost or ambiguous |
-| Full scan on overflow | Restores correctness after lost native events | A scan can be expensive for a very large vault |
-| SQLite WAL | Fast local queries while writes are appended to the WAL | Needs checkpoint/disk-space monitoring |
-| Durable journal | Work survives UI/process restarts | Requires compaction and retention policy |
-| Bounded MPSC queue | Backpressure protects memory | Producers wait when workers are saturated |
-| 8 MiB independent AEAD chunks | Bounded crypto memory and retry granularity | Nonce/tag/manifest overhead and chunk-size tuning |
-| FastCDC 2020 | Retains chunk boundaries around local insertions/deletions | Chunk-size parameters need dataset-specific benchmarking |\n| WebP thumbnails | Compact local derivatives | Encoding/decoding consumes CPU |
-| Thin LTO | Release optimization without maximum link-time cost | Longer release builds |
-
-## No invented benchmarks
-
-There are no measured performance results for the new watcher, journal scheduler, AEAD or thumbnail pipeline yet. Benchmark results must record:
-- CPU model, core count, RAM and OS;
-- filesystem and drive model;
-- dataset file count, size distribution and directory depth;
-- cold/warm cache conditions;
-- event-to-catalog latency and scan duration;
-- journal append/claim/dispatch p50/p95;
-- encrypted and decrypted MiB/s at 1/2/4 workers;
-- thumbnail decode/encode latency and cache hit ratio;
-- peak RSS and UI frame pacing;
-- compiler, build profile and lockfile hash.
-
-Do not compare a warm page-cache read against a cold physical read. Do not publish a single throughput figure without the dataset and environment.
+Syncthing's documentation is a useful reminder that periodic scans remain necessary even when a watcher is enabled. Cloud should tune the interval with large library tests rather than disable correctness checks.
 
 ## Required benchmark groups
 
-1. Watcher latency and event-burst coalescing (1k / 10k / 100k events).
-2. Overflow-triggered full reconciliation (1k / 10k / 100k files).
-3. Full catalog scan and indexed search.
-4. Journal append, claim, retry recovery and scheduler backpressure.
-5. FastCDC chunking throughput and chunk-boundary stability on representative data.\n6. Sequential AEAD encrypt/decrypt throughput at bounded chunk size.
-7. Streaming local import/read throughput.
-8. Thumbnail processing across dimensions and input formats.
-9. Memory stability during long-running watcher and transfer simulations.
-10. UI frame pacing during indexing and event bursts.
+1. Cold start, warm start and idle CPU/RSS.
+2. Full scan and reconciliation at 1,000, 10,000, 100,000 and 1,000,000 files.
+3. Search p50/p95 at each catalog size.
+4. Watcher update delay and event burst coalescing.
+5. Journal append, claim, retry recovery and queue back pressure.
+6. FastCDC throughput and chunk size distribution across text, source code, archives, photos and video.
+7. Reupload ratio after edits near the start, middle and end of large files.
+8. BLAKE3 hashing and XChaCha20 Poly1305 throughput with bounded concurrency.
+9. Thumbnail decode, cache hit ratio and peak RSS.
+10. UI frame pacing while loading, searching, scrolling and changing sections.
+11. Long running tests during sleep/wake cycles and simulated network outages.
 
-## Release gates
+## Benchmark hygiene
 
-A release that changes storage, journal, crypto or preview code should include before/after scan, query, dispatch, throughput, p95 latency and peak-memory measurements. Regressions must be investigated rather than hidden by changing the benchmark workload.
+- Use identical input datasets and storage conditions.
+- Separate cold and warm cache results.
+- Report median, p95, p99, peak RSS and CPU time.
+- Report total and changed bytes for sync reuse.
+- Record the compiler, dependency lockfile hash and release flags.
+- Never compare the app's local scan against another product's remote upload test.
+- Keep raw JSONL output and the machine profile beside the summarized report.
+
+## Release gate
+
+A release that changes storage, the journal, cryptography, chunking or preview decoding must pass formatting, Clippy, unit tests and integration tests. Performance changes must include before and after results; no benchmark number is inferred from queue sizes or design limits.
