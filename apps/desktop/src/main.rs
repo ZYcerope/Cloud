@@ -639,7 +639,7 @@ impl App {
                         .size(10)
                         .color(Color::from_rgb8(119, 130, 147)),
                     Space::new().width(Length::Fill),
-                    text("●").size(9).color(Color::from_rgb8(36, 190, 130)),
+                    text("●").size(9).color(Color::from_rgb8(52, 127, 231)),
                 ]
                 .align_y(Alignment::Center),
                 text(format_size(self.stats.used_bytes))
