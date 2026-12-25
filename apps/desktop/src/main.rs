@@ -928,7 +928,7 @@ impl App {
         })
         .on_press(action);
 
-        let trailing = if self.section == Section::Trash {
+        let trailing: Element<'_, Message> = if self.section == Section::Trash {
             text("↗").size(14).color(Color::from_rgb8(145, 156, 172)).into()
         } else {
             button(
@@ -974,13 +974,7 @@ impl App {
                 text("DETAILS")
                     .size(10)
                     .color(Color::from_rgb8(140, 147, 157)),
-                text(if entry.is_directory {
-                    "▰"
-                } else {
-                    file_symbol(&entry.name)
-                })
-                .size(34)
-                .color(Color::from_rgb8(67, 132, 226)),
+                file_icon(entry, 52.0),
                 text(entry.name.clone())
                     .size(16)
                     .color(Color::from_rgb8(35, 40, 49)),
@@ -1446,26 +1440,6 @@ fn row_style(_: &Theme) -> container::Style {
                 .width(0.7)
                 .rounded(11.0),
         )
-}
-
-fn file_symbol(name: &str) -> &'static str {
-    match Path::new(name)
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => "▧",
-        "mp4" | "mov" | "mkv" => "▶",
-        "mp3" | "wav" | "flac" => "♫",
-        "pdf" => "▤",
-        "zip" | "7z" | "rar" | "tar" | "gz" => "▱",
-        "rs" | "py" | "js" | "ts" | "go" | "toml" | "json" => "</>",
-        "md" | "txt" | "doc" | "docx" => "≡",
-        "csv" | "xls" | "xlsx" => "▦",
-        _ => "◫",
-    }
 }
 
 fn file_type_label(name: &str) -> &'static str {
