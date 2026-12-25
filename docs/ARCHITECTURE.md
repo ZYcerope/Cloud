@@ -82,7 +82,7 @@ The in-memory queue is not the durable source of truth; SQLite is. A future tran
 6. mark the journal operation committed only after a remote commit response;
 7. preserve both local and remote changes on a revision conflict.
 
-The remote transfer worker and remote service are not implemented in 0.1.3.
+The remote transfer worker and remote service are not implemented in 0.1.4.
 
 ## Encryption
 
@@ -98,7 +98,7 @@ Access and refresh tokens belong in the OS credential store, never SQLite or ord
 
 ## Preview and thumbnail pipeline
 
-`cloud-preview` decodes local image files with input, dimension and decoder-allocation limits, writes WebP thumbnails to a content-digest-keyed local cache, and prunes the cache to a configured byte budget. The cache is a derived local asset and can be rebuilt. It is not a remote thumbnail service and is not yet integrated into the desktop grid preview.
+`cloud-preview` decodes local image files with input, dimension and decoder-allocation limits, verifies the BLAKE3 source digest before decode, writes WebP thumbnails to a content-digest-keyed local cache, rejects unsafe cache entries and prunes to a configured byte budget. The cache is a derived local asset and can be rebuilt. It is not a remote thumbnail service and is not yet integrated into the desktop grid preview.
 
 ## Future OS integration
 
@@ -108,6 +108,26 @@ A native watcher alone does not provide the full iCloud experience:
 - Linux needs a deliberate GVfs/FUSE/desktop integration strategy.
 
 Those platform-specific providers are adapters over the same catalog, journal and transfer engine; they are not part of the current 0.1.3 milestone.
+
+
+## Target remote-service topology
+
+The target service should borrow OpenCloud's clear separation of access gateway, application responsibilities and storage, but Cloud should not start with a fleet of microservices. A modular monolith is the better first deployment: one authenticated Axum API boundary, explicit internal modules, and a bounded background worker. This avoids distributed transactions and a permanent message-broker tax while the product has one service team and low traffic.
+
+The initial production topology should be:
+
+- **Identity:** OIDC Authorization Code with PKCE on clients; server verifies signatures, issuer, audience, expiry and nonce. Device credentials are short-lived and revocable.
+- **Metadata:** PostgreSQL for accounts, devices, stable item IDs, immutable revisions, ACLs, per-account change cursors, quotas and transactional outbox records.
+- **Objects:** S3-compatible storage for immutable ciphertext chunks. The API issues narrowly scoped, short-lived upload/download capabilities. The server never receives plaintext file keys.
+- **Worker:** one separately supervised process or worker pool for resumable transfer coordination, garbage collection, retention, notifications and outbox delivery.
+- **Events:** PostgreSQL transactional outbox first. Add NATS JetStream only when independent consumers, replay or multi-node fan-out justify its additional operational cost.
+- **Observability:** structured redacted logs, OpenTelemetry traces/metrics, health/readiness probes, queue depth, storage errors and per-operation latency.
+
+The API and object store must be independently replaceable behind interfaces. Do not couple stable file identity to bucket names, filesystem paths or storage provider URLs. Keep the desktop usable offline and never label a file synced until a verified remote revision commit is acknowledged.
+
+## Content-defined chunking
+
+`cloud-core` uses FastCDC 2020 as a streaming boundary finder. Its defaults are 256 KiB minimum, 1 MiB average and 4 MiB maximum; these are starting parameters, not proven optima. Each chunk receives a BLAKE3 digest. The callback consumes one chunk at a time, allowing the transfer worker to encrypt and upload bounded buffers. Changing chunk parameters changes the manifest format and must be versioned. Benchmark against fixed-size blocks on representative documents, media and virtual-machine images before changing defaults.
 
 ## Current limitations
 
