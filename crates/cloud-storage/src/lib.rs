@@ -1106,7 +1106,11 @@ mod tests {
             b"version-0"
         );
         assert_eq!(
-            vault.list_snapshots("history.txt").await.expect("list").len(),
+            vault
+                .list_snapshots("history.txt")
+                .await
+                .expect("list")
+                .len(),
             MAX_SNAPSHOTS_PER_FILE
         );
     }
