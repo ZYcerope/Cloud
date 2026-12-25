@@ -64,11 +64,11 @@ where
     )
     .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
 
-    for result in chunker {
+    for (index, result) in chunker.enumerate() {
         let chunk = result
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
         let descriptor = ChunkDescriptor {
-            index: chunk.offset / u64::from(config.average_bytes),
+            index: index as u64,
             offset: chunk.offset,
             length: chunk.length,
             blake3: blake3::hash(&chunk.data).to_hex().to_string(),
