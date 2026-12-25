@@ -1,4 +1,4 @@
-//! Local-first storage boundary with path checks and temporary-file writes.
+//! Safe local-vault primitives for Cloud.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -61,7 +61,9 @@ impl LocalVault {
         Ok(canonical)
     }
 
-    /// Writes to a sibling temporary file, then renames only after the write has completed.
+    /// Writes into the same directory as the destination, then renames the completed file.
+    /// The temporary file is removed on failure. This is atomic-visibility only on filesystems
+    /// that provide atomic same-volume rename semantics.
     pub async fn write_atomic(
         &self,
         relative: impl AsRef<Path>,
@@ -115,7 +117,9 @@ mod tests {
     #[tokio::test]
     async fn writes_then_reads_file() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let vault = LocalVault::open(directory.path()).await.expect("vault opens");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
 
         vault
             .write_atomic("notes/hello.txt", b"hello cloud")
@@ -131,7 +135,9 @@ mod tests {
     #[tokio::test]
     async fn rejects_parent_traversal() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let vault = LocalVault::open(directory.path()).await.expect("vault opens");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
 
         assert!(matches!(
             vault.write_atomic("../outside.txt", b"no").await,
