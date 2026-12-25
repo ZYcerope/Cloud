@@ -1,9 +1,9 @@
 <div align="center">
   <img src="assets/brand/cloud-mark.svg" width="104" height="104" alt="Cloud mark">
   <h1>Cloud</h1>
-  <p><strong>A local-first desktop drive with a polished, iCloud-inspired library experience.</strong></p>
-  <p>Native Rust desktop · Color-coded SVG icon system · Global search · Favorites · Recents · Recoverable Trash</p>
-  <img src="https://img.shields.io/badge/version-0.4.0-3178F6?style=flat-square" alt="Version">
+  <p><strong>A local-first desktop drive with a calm, blue-and-white library experience.</strong></p>
+  <p>Native Rust desktop · Blue Tabler icon system · Smart collections · Exact duplicate detection · Local snapshots</p>
+  <img src="https://img.shields.io/badge/version-0.4.1-3178F6?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/Rust-1.101.0-dea584?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/Iced-0.14-6b8afd?style=flat-square" alt="Iced">
   <img src="https://img.shields.io/badge/SQLite-WAL-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
@@ -16,7 +16,7 @@
 
 Cloud is a Rust-first desktop drive built around fast local access, predictable resource use and a calm white file-management interface. Its visual direction takes inspiration from iCloud Drive: simple navigation, restrained separators, clear file hierarchy, recent items and favorites.
 
-**0.4.0 focuses on the desktop experience and safer file handling.** Cloud indexes the vault into a local SQLite catalog, supports global name search, remembers favorites and recent files, and keeps those features after an application restart. Deleting an item moves it into a hidden local trash with its original path recorded, so it can be restored without overwriting a newer file. The desktop uses a white workspace, a colorful vector brand mark, file-type artwork and an Inter-first font choice.
+**0.4.1 adds a blue-only identity, licensed Tabler icons, smart collections, exact duplicate detection, bounded text preview and local version snapshots.** Cloud indexes the vault into a local SQLite catalog, supports global name search, remembers favorites and recent files, and keeps those features after an application restart. Deleting an item moves it into a hidden local trash with its original path recorded, so it can be restored without overwriting a newer file. The desktop uses a pure-white workspace, a blue-only cloud mark, a restrained blue file-icon palette and native system typography (SF Pro Text on macOS, Segoe UI on Windows, Inter on Linux).
 
 Cloud remains a **local-first drive, not yet a hosted multi-device cloud service**. Account authentication, remote object storage, network transfers, device sync, sharing and end-to-end encryption are not implemented. The interface does not label local files as remotely synced.
 
@@ -31,14 +31,14 @@ Cloud remains a **local-first drive, not yet a hosted multi-device cloud service
 - **Honest sync state:** remote availability is not implied by local availability.
 - **Measured performance:** no speed claim is made without reproducible benchmarks on named hardware.
 
-## 0.4.0 feature map
+## 0.4.1 feature map
 
 | Area | Status |
 |---|---|
 | Native Linux, macOS and Windows desktop shell | Implemented |
-| White iCloud-inspired workspace with colorful SVG brand and file icons | Implemented |
+| White workspace with original blue-only cloud identity | Implemented |\n| Tabler Outline SVG navigation icons (MIT license) | Implemented |\n| Blue-toned file-type icon family | Implemented |
 | Real local vault and native multi-file import | Implemented |
-| Create folders and rename items | Implemented |\n| Recoverable Recently Deleted with restore and guarded permanent deletion | Implemented |
+| Create folders and rename items | Implemented |\n| Recoverable Recently Deleted with restore and guarded permanent deletion | Implemented |\n| Smart Images, Documents and Media collections | Implemented |\n| Exact-content duplicate detection using size prefilter + streamed BLAKE3 | Implemented |\n| Bounded UTF-8 text preview (8 KiB UI limit / 32 KiB storage cap) | Implemented |\n| Manual local version snapshots with restore and capped retention | Implemented |
 | Persistent SQLite metadata catalog (WAL) | Implemented |
 | Global file-name search | Implemented |
 | Persistent Favorites | Implemented |
@@ -49,7 +49,7 @@ Cloud remains a **local-first drive, not yet a hosted multi-device cloud service
 | Bounded sync command queue | Implemented |
 | Health/status HTTP service | Implemented |
 | Native filesystem watcher and incremental reconciliation | Planned |
-| File content previews and thumbnail cache | Planned |
+| Image/video thumbnail generation and disk cache | Planned |
 | Durable local change journal | Planned |
 | Account authentication and device enrollment | Planned |
 | Remote object storage and resumable transfers | Planned |
@@ -58,6 +58,10 @@ Cloud remains a **local-first drive, not yet a hosted multi-device cloud service
 | Shared folders and access links | Planned |
 | End-to-end encryption and key lifecycle | Planned |
 | Signed installers and auto-updates | Planned |
+
+## Screenshots and demo recordings
+
+Cloud does not ship invented screenshots. The repository includes a manual [Cloud demo capture workflow](.github/workflows/demo-capture.yml) that launches the real desktop app in a virtual display and publishes its landscape screenshot and two MP4 walkthroughs as workflow artifacts. Run it from **Actions → Cloud demo capture → Run workflow**. Capture output is a CI artifact, not a committed claim that a particular physical OLED panel was used. The workflow targets 4K landscape output at 60 fps; rendering speed and dropped frames depend on the CI runner and must be checked before publishing the recordings as a performance benchmark.
 
 ## Architecture
 
@@ -79,10 +83,10 @@ flowchart TD
 | Component | Responsibility |
 |---|---|
 | `apps/desktop` | Iced desktop interface, native file picker and user actions |
-| `crates/cloud-catalog` | SQLite schema, full-scan reconciliation, search, Favorites and Recents |
+| `crates/cloud-catalog` | SQLite schema, smart collections, exact-content duplicate scanning, Favorites and Recents |
 | `crates/cloud-core` | Streaming checksums, chunk metadata and transfer primitives |
 | `crates/cloud-protocol` | Serializable domain and wire types |
-| `crates/cloud-storage` | Vault paths, directory listing, atomic imports and local file operations |
+| `crates/cloud-storage` | Vault paths, bounded text preview, atomic imports, trash and local version snapshots |
 | `crates/cloud-sync` | Bounded synchronization command queue |
 | `crates/cloud-server` | Axum health/status boundary |
 | `tools/publisher` | Release checksum utility |
@@ -121,7 +125,7 @@ cargo run -p cloud-desktop
 cargo run -p cloud-server
 ```
 
-The server binds to `127.0.0.1:8080` by default. The current HTTP service exposes health/status diagnostics only and must not be exposed to the public internet.
+The server binds to `127.0.0.1:8080` by default. The current HTTP service exposes health/status diagnostics only and must not be exposed to the public internet. No hosted sync, account system, payment provider or subscription entitlement service is connected in this release.
 
 ## Performance
 
