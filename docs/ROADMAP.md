@@ -48,6 +48,17 @@ Milestones are targets, not promises. A feature is complete only when implementa
 - [x] Lucide SVG icon subset with preserved licensing notices
 - [x] Inter preferred system font with native fallback
 
+## 0.1.4 — local sync and preview hardening
+
+- [x] FastCDC 2020 streaming content-defined chunking
+- [x] Configurable minimum, average and maximum chunk sizes
+- [x] Per-chunk BLAKE3 digests and deterministic chunk-offset tests
+- [x] Thumbnail cache source-digest verification
+- [x] Reject unsafe non-regular thumbnail cache entries
+- [x] Neutral white and blue-gray readiness styling with package-driven version label
+- [ ] Native screenshots and screen recording captured from the running desktop build
+- [ ] Measured idle memory, watcher latency, large-vault scan time and frame pacing
+
 ## 0.2 — remote private-sync service
 
 - [ ] OIDC discovery, browser authorization, token exchange and ID-token validation
