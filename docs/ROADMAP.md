@@ -1,6 +1,6 @@
 # Roadmap
 
-Roadmap items are targets, not promises. A milestone is complete only when implementation, tests and documentation exist.
+Milestones are targets, not promises. A feature is complete only when implementation, tests and documentation exist.
 
 ## 0.1.x — engineering foundation
 
@@ -10,53 +10,60 @@ Roadmap items are targets, not promises. A milestone is complete only when imple
 - [x] Bounded chunk digesting
 - [x] Bounded sync command queue
 - [x] Health/status service
-- [ ] Real filesystem indexing in the desktop client
-- [ ] File open/import/export actions
-- [ ] Stable configuration and logging policy
-- [ ] CI verification on Linux, macOS and Windows
+- [x] Stable toolchain and dependency policy
 
 ## 0.2 — usable local drive
 
-- [ ] Native file picker integration
-- [ ] Real local catalog and folder navigation
-- [ ] Rename, move, copy and delete with confirmation
-- [ ] File previews and metadata panel
-- [ ] Thumbnail cache with strict size limits
-- [ ] Search index with incremental updates
-- [ ] Keyboard navigation and accessibility pass
+- [x] Native multi-file picker
+- [x] Real local vault directory browsing
+- [x] Bounded directory listing (2,000 entries per view)
+- [x] Folder navigation and breadcrumbs
+- [x] Create folders and rename files
+- [x] Delete files and empty folders safely
+- [x] Streamed imports with atomic writes
+- [x] Current-folder search and metadata panel
+- [x] Cross-platform per-user vault path
+- [ ] Persistent favorites and recently opened view
+- [ ] Global incremental search index
+- [ ] Thumbnail cache with strict memory/disk budgets
+- [ ] Keyboard navigation, accessibility and localization pass
+- [ ] Virtualized large-directory rendering
 
 ## 0.3 — private sync foundation
 
-- [ ] Versioned authentication protocol
-- [ ] SQLite metadata store and migrations
+- [ ] Versioned account and authentication protocol
+- [ ] SQLite metadata store and explicit schema migrations
 - [ ] S3-compatible object storage adapter
-- [ ] Resumable multipart upload/download sessions
-- [ ] Content-addressed deduplication
-- [ ] Transfer retries, cancellation and pause/resume
+- [ ] Resumable, idempotent multipart upload/download sessions
+- [ ] Content-addressed object deduplication
+- [ ] Transfer retries, cancellation, pause and resume
 - [ ] End-to-end integrity verification
+- [ ] TLS, scoped authorization and abuse controls
 
 ## 0.4 — multi-device workflow
 
-- [ ] Device enrollment and revocation
-- [ ] Change journal and incremental sync
+- [ ] Device enrollment, naming and revocation
+- [ ] Durable change journal and incremental sync cursor
+- [ ] Offline-first upload/download scheduler
 - [ ] Conflict detection and explicit resolution
-- [ ] File version history
+- [ ] Immutable file version history
 - [ ] Background sync and platform lifecycle integration
-- [ ] Bandwidth and battery-aware scheduling
+- [ ] Bandwidth-aware and battery-aware scheduling
 
 ## 0.5 — collaboration
 
 - [ ] Shared folders and scoped permissions
 - [ ] Link sharing with expiry and revocation
-- [ ] Activity history
-- [ ] Admin and storage quota controls
+- [ ] Activity history and audit events
+- [ ] Quotas and storage management
 
 ## 1.0 — production readiness
 
-- [ ] Security review and threat model sign-off
+- [ ] Threat model and independent security review
+- [ ] End-to-end encryption with key recovery and rotation design
 - [ ] Restore and disaster-recovery exercises
-- [ ] Multi-region/object-store failure testing
+- [ ] Object-store and regional failure testing
 - [ ] Load testing and documented SLOs
-- [ ] Installer signing and update channel
-- [ ] Accessibility and localization review
-- [ ] Public API and data-format compatibility policy
+- [ ] Signed installers and verified auto-update channel
+- [ ] Accessibility, localization and compatibility review
+- [ ] Public API and on-disk format compatibility policy
