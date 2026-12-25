@@ -42,8 +42,8 @@ The project is deliberately **local-first**. The desktop client, storage boundar
 | Search and sidebar navigation | Implemented in the preview UI |
 | BLAKE3 streaming checksum | Implemented |
 | Fixed-size chunk digesting | Implemented |
-| Local vault path validation | Implemented |
-| Atomic local writes | Implemented |
+| Local vault streaming read/write | Implemented |
+| Atomic temporary-file writes | Implemented |
 | Bounded sync command queue | Implemented |
 | HTTP health/status endpoints | Implemented |
 | User accounts and authentication | Planned |
