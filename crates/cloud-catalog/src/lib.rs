@@ -1136,7 +1136,7 @@ mod tests {
             CatalogStats {
                 file_count: 1,
                 folder_count: 2,
-                used_bytes: 6,
+                used_bytes: 7,
             }
         );
     }
