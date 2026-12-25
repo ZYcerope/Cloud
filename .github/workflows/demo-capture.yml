@@ -100,6 +100,12 @@ jobs:
             printf '%s ' "$(basename "$video")" >> artifacts/video-metadata.txt
             ffprobe -v error -select_streams v:0 -show_entries stream=width,height,avg_frame_rate -of csv=p=0 "$video" >> artifacts/video-metadata.txt
           done
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: cloud-0.4.1-demo-captures
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
       - name: Publish the real screenshot into README on the working branch
         env:
           GITHUB_SERVER_URL: ${{ github.server_url }}
@@ -148,9 +154,3 @@ jobs:
             git commit -m "docs: publish real Cloud 0.4.1 desktop screenshot"
             git push origin "HEAD:$GITHUB_REF_NAME"
           fi
-      - uses: actions/upload-artifact@v7.0.1
-        with:
-          name: cloud-0.4.1-demo-captures
-          path: artifacts/
-          if-no-files-found: error
-          retention-days: 30
