@@ -1083,7 +1083,9 @@ mod tests {
         let pending = catalog.pending_changes(100, 10).expect("journal");
         assert!(pending.iter().any(|entry| entry.operation == JournalOperation::Remove));
     }
-\n    #[test]\n    fn caps_directory_snapshots() {
+
+    #[test]
+    fn caps_directory_snapshots() {
         let temporary = tempfile::tempdir().expect("temp dir");
         let root = temporary.path().join("vault");
         fs::create_dir_all(&root).expect("vault");
