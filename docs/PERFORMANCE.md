@@ -28,6 +28,8 @@ The catalog stores names, paths, timestamps, sizes, flags and stable IDs only. I
 
 A full scan is intentionally performed at startup and after file mutations or explicit refresh. Filesystem watcher-based incremental reconciliation is not included yet, so scan latency on very large vaults must be measured before promising instant background indexing.
 
+Smart collections are SQL-filtered views over indexed file names and do not read file bodies. Duplicate detection is on-demand: it groups by file size first, then streams same-size candidates through BLAKE3 with a 1 MiB buffer. It does not retain a persistent hash index, so the first scan over large candidate sets can be CPU- and I/O-intensive. The UI invokes it from a blocking worker. Text preview reads at most 8 KiB for the detail panel, while the storage layer enforces a 32 KiB hard cap. Local version snapshots are explicit copies and consume disk space; per-file retention is capped at 25 snapshots in this milestone.
+
 ## Benchmark protocol
 
 Run benchmarks on a named machine and record CPU model, core count, RAM, operating system, filesystem, drive model, file-set distribution, cache state, concurrency, chunk size, read/write throughput, scan duration, query p50/p95 latency, peak RSS, compiler version, build profile and lockfile hash.
@@ -44,7 +46,7 @@ Do not compare a warm page-cache read against a cold physical read. Do not publi
 6. Concurrent independent streams (1 / 2 / 4 / 8 workers).
 7. Hash throughput for BLAKE3 versus baseline.
 8. Memory stability under long-running transfers.
-9. UI frame pacing during indexing and background transfer.
+9. UI frame pacing during indexing and background transfer.\n10. Duplicate scan duration by candidate count and size distribution.\n11. Snapshot copy/restore latency and disk-space overhead.
 
 ## Memory budget
 
