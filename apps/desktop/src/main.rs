@@ -480,6 +480,7 @@ impl App {
                         .style(button::secondary)
                         .width(Length::Fill)
                         .on_press(Message::EnterDirectory(selected.relative_path.clone()))
+                        .into()
                 } else {
                     text("File contents are stored locally.").size(10).into()
                 },
