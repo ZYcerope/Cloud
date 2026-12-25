@@ -562,16 +562,19 @@ impl LocalVault {
             Err(error) => return Err(StorageError::Io(error)),
         };
 
-        if current {
-            self.create_snapshot(&original_path).await?;
-        }
-
         let temporary =
             destination_parent.join(format!(".cloud-restore-{}.partial", Uuid::new_v4()));
         fs::copy(&snapshot_path, &temporary).await?;
         let restored = OpenOptions::new().write(true).open(&temporary).await?;
         restored.sync_all().await?;
         drop(restored);
+
+        if current {
+            if let Err(error) = self.create_snapshot(&original_path).await {
+                let _ = fs::remove_file(&temporary).await;
+                return Err(error);
+            }
+        }
 
         if current {
             let backup =
@@ -1055,6 +1058,48 @@ mod tests {
         assert_eq!(versions.len(), 2);
         assert_eq!(versions[0].size_bytes, b"version two".len() as u64);
         assert_eq!(versions[1].size_bytes, b"version one".len() as u64);
+    }
+
+    #[tokio::test]
+    async fn restoring_oldest_snapshot_survives_retention_eviction() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        vault.write_atomic("history.txt", b"version-0").await.expect("initial file");
+
+        let mut snapshots = Vec::new();
+        for index in 0..MAX_SNAPSHOTS_PER_FILE {
+            snapshots.push(
+                vault
+                    .create_snapshot("history.txt")
+                    .await
+                    .expect("snapshot created"),
+            );
+            vault
+                .write_atomic("history.txt", format!("version-{}", index + 1).as_bytes())
+                .await
+                .expect("next version written");
+        }
+
+        assert_eq!(
+            vault.list_snapshots("history.txt").await.expect("list").len(),
+            MAX_SNAPSHOTS_PER_FILE
+        );
+
+        vault
+            .restore_snapshot(&snapshots[0].id)
+            .await
+            .expect("oldest snapshot restores despite retention eviction");
+
+        assert_eq!(
+            vault.read("history.txt").await.expect("restored file"),
+            b"version-0"
+        );
+        assert_eq!(
+            vault.list_snapshots("history.txt").await.expect("list").len(),
+            MAX_SNAPSHOTS_PER_FILE
+        );
     }
 
     #[tokio::test]
