@@ -1,0 +1,104 @@
+name: Cloud demo capture
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: Capture real desktop UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: 1.101.0
+      - name: Install desktop and capture dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            ffmpeg xvfb xdotool \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libvulkan-dev mesa-vulkan-drivers \
+            libasound2-dev libgtk-3-dev
+      - name: Build desktop release binary
+        run: cargo build --release -p cloud-desktop
+      - name: Seed deterministic demo vault
+        run: bash scripts/seed-demo-vault.sh "$RUNNER_TEMP/cloud-demo-vault"
+      - name: Launch desktop and capture landscape image and walkthroughs
+        env:
+          CLOUD_VAULT_DIR: ${{ runner.temp }}/cloud-demo-vault
+          CLOUD_INDEX_DB: ${{ runner.temp }}/cloud-demo-catalog.sqlite3
+          WINIT_UNIX_BACKEND: x11
+          WGPU_BACKEND: vulkan
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          set -euo pipefail
+          export DISPLAY=:99
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          Xvfb :99 -screen 0 3840x2160x24 -ac +extension GLX +render -noreset > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          XVFB_PID=$!
+          trap 'kill "$APP_PID" "$XVFB_PID" 2>/dev/null || true' EXIT
+          sleep 2
+
+          ./target/release/cloud-desktop > "$RUNNER_TEMP/cloud-desktop.log" 2>&1 &
+          APP_PID=$!
+          WINDOW=""
+          for attempt in $(seq 1 60); do
+            WINDOW="$(xdotool search --onlyvisible --name 'Cloud' 2>/dev/null | head -n 1 || true)"
+            if [ -n "$WINDOW" ]; then break; fi
+            sleep 1
+          done
+          if [ -z "$WINDOW" ]; then
+            cat "$RUNNER_TEMP/cloud-desktop.log"
+            cat "$RUNNER_TEMP/xvfb.log"
+            exit 1
+          fi
+
+          xdotool windowmove "$WINDOW" 0 0
+          xdotool windowsize --sync "$WINDOW" 3840 2160
+          sleep 8
+          mkdir -p artifacts
+          ffmpeg -y -f x11grab -video_size 3840x2160 -framerate 1 -i :99.0+0,0 -frames:v 1 artifacts/cloud-desktop-landscape-4k.png
+
+          # Library tour: navigate the real app's smart collections while the screen is captured.
+          ffmpeg -y -f x11grab -video_size 3840x2160 -framerate 60 -i :99.0+0,0 -t 12 -c:v libx264 -preset medium -crf 19 -pix_fmt yuv420p artifacts/cloud-library-tour-4k-60fps.mp4 &
+          RECORDER=$!
+          sleep 1
+          xdotool mousemove 105 170 click 1
+          sleep 2
+          xdotool mousemove 105 305 click 1
+          sleep 2
+          xdotool mousemove 105 350 click 1
+          sleep 2
+          xdotool mousemove 105 395 click 1
+          sleep 2
+          xdotool mousemove 105 440 click 1
+          wait "$RECORDER"
+
+          # Local intelligence tour: open exact duplicates and return to the main library.
+          ffmpeg -y -f x11grab -video_size 3840x2160 -framerate 60 -i :99.0+0,0 -t 12 -c:v libx264 -preset medium -crf 19 -pix_fmt yuv420p artifacts/cloud-duplicates-and-library-4k-60fps.mp4 &
+          RECORDER=$!
+          sleep 1
+          xdotool mousemove 105 440 click 1
+          sleep 3
+          xdotool mousemove 720 260 click 1
+          sleep 2
+          xdotool mousemove 105 125 click 1
+          sleep 2
+          xdotool mousemove 720 260 click 1
+          sleep 2
+          wait "$RECORDER"
+
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,avg_frame_rate -of csv=p=0 artifacts/*.mp4 | tee artifacts/video-metadata.txt
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: cloud-0.4.1-demo-captures
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
