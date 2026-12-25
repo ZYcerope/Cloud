@@ -46,6 +46,8 @@ pub enum PreviewError {
     DimensionsTooLarge,
     #[error("cache key must be a 64-character hexadecimal content digest")]
     InvalidCacheKey,
+    #[error("thumbnail cache key does not match the source content")]
+    DigestMismatch,
     #[error("source content does not match the supplied BLAKE3 digest")]
     DigestMismatch,
     #[error("thumbnail cache entry is not a regular file")]
@@ -273,6 +275,25 @@ mod tests {
         let wrong_digest = "a".repeat(64);
         assert!(matches!(
             cache.generate_from_path(&wrong_digest, &source),
+            Err(PreviewError::DigestMismatch)
+        ));
+    }
+
+
+    #[test]
+    fn rejects_a_cache_key_that_does_not_match_source_bytes() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let source = temporary.path().join("source.png");
+        DynamicImage::ImageRgb8(ImageBuffer::from_pixel(8, 8, Rgb([20, 30, 40])))
+            .save(&source)
+            .expect("source image");
+        let cache = ThumbnailCache::open(
+            temporary.path().join("cache"),
+            PreviewConfig::default(),
+        )
+        .expect("cache");
+        assert!(matches!(
+            cache.generate_from_path(&"a".repeat(64), &source),
             Err(PreviewError::DigestMismatch)
         ));
     }
