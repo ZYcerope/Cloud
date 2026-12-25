@@ -78,7 +78,7 @@ discovered -> queued -> preparing -> transferring -> verifying -> committed
 
 ## Content and transfer model
 
-Use immutable content-addressed objects, with a file manifest that maps an item revision to ordered chunk digests. BLAKE3 is used for integrity and deduplication identifiers; it is not encryption.
+Use immutable content-addressed objects, with a file manifest that maps an item revision to ordered chunk digests. BLAKE3 is used for integrity and deduplication identifiers; it is not encryption. Local 0.4.1 duplicate detection currently does an on-demand same-size prefilter followed by streamed BLAKE3 hashing. A future shared hash index should be persistent, incremental and invalidated from file identity/size/mtime changes rather than re-reading the entire vault after every view change.
 
 For each upload:
 
@@ -117,7 +117,7 @@ Concurrent renames, moves and deletes need explicit server-side precondition che
 
 Deletion is represented remotely as a tombstone, not immediate physical erasure. Tombstones participate in the change feed so another device cannot resurrect a deleted item by replaying an old upload.
 
-A retention policy governs recently deleted items and immutable revisions. Permanent erasure is a separate, explicit operation with appropriate authorization and audit history.
+Local 0.4.1 supports manual snapshots in the device vault with a capped per-file retention count. That local copy is not a backup. A remote retention policy must govern recently deleted items and immutable revisions. Permanent erasure is a separate, explicit operation with appropriate authorization and audit history.
 
 ## Security boundaries
 
@@ -133,7 +133,7 @@ Before exposing remote sync:
 
 Do not implement custom cryptography. Use established, reviewed cryptographic libraries and obtain security review for the key lifecycle.
 
-## Rollout sequence
+## Subscription and account boundary\n\nSubscription is a server-side entitlement layered on top of a working sync service, not a desktop-only flag. The payment provider sends signed webhooks to the service; the service verifies those events, updates a durable entitlement record, and returns scoped storage limits to authenticated clients. Clients must handle pending, active, grace-period, past-due, cancelled and refunded states. Quotas are checked by the API on every upload/retention operation. Payment credentials and card data are never stored in the desktop app. Free/local mode remains usable if billing services are offline.\n\n## Rollout sequence
 
 1. Durable local metadata catalog and schema migrations.
 2. Local change journal with crash-recovery tests.
