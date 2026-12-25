@@ -1043,7 +1043,10 @@ mod tests {
         assert_eq!(listing.entries[0].size_bytes, 15);
         assert_eq!(catalog.stats().expect("updated stats").used_bytes, 15);
 
-        assert_eq!(catalog.remove_prefix("Projects").expect("subtree removed"), 2);
+        assert_eq!(
+            catalog.remove_prefix("Projects").expect("subtree removed"),
+            2
+        );
         let listing = catalog
             .list(None, "", CatalogView::All)
             .expect("empty catalog listing");
