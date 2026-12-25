@@ -330,7 +330,7 @@ impl LocalVault {
             });
         }
 
-        entries.sort_by(|left, right| right.modified_unix_ms.cmp(&left.modified_unix_ms));
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.modified_unix_ms));
         Ok(entries)
     }
 
