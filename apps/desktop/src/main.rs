@@ -1349,7 +1349,7 @@ fn file_icon(entry: &CatalogEntry, size: f32) -> Element<'static, Message> {
             "#55B8FF",
             "#3977F4",
             "DIR",
-            r#"<path d="M14 25c0-2.2 1.8-4 4-4h10l5 5h17c2.2 0 4 1.8 4 4v15c0 2.2-1.8 4-4 4H18c-2.2 0-4-1.8-4-4V25Z" fill="#FFFFFF" opacity=".96"/><path d="M14 31h40l-4 17H18c-2.2 0-4-1.8-4-4V31Z" fill="#DCEBFF" opacity=".9"/><path d="M19 35h25" stroke="#8EC9FF" stroke-width="2.5" stroke-linecap="round"/>"#,
+            r##"<path d="M14 25c0-2.2 1.8-4 4-4h10l5 5h17c2.2 0 4 1.8 4 4v15c0 2.2-1.8 4-4 4H18c-2.2 0-4-1.8-4-4V25Z" fill="#FFFFFF" opacity=".96"/><path d="M14 31h40l-4 17H18c-2.2 0-4-1.8-4-4V31Z" fill="#DCEBFF" opacity=".9"/><path d="M19 35h25" stroke="#8EC9FF" stroke-width="2.5" stroke-linecap="round"/>"##,
         )
     } else {
         match extension.as_str() {
@@ -1357,61 +1357,61 @@ fn file_icon(entry: &CatalogEntry, size: f32) -> Element<'static, Message> {
                 "#FF8B85",
                 "#E54F70",
                 "PDF",
-                r#"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF" opacity=".97"/><path d="M38 13v10h9" fill="#FFD9DF"/><path d="M26 32h15M26 38h12M26 44h10" stroke="#E75A73" stroke-width="2.7" stroke-linecap="round"/><path d="M23 27h9" stroke="#FFB4C0" stroke-width="3" stroke-linecap="round"/>"#,
+                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF" opacity=".97"/><path d="M38 13v10h9" fill="#FFD9DF"/><path d="M26 32h15M26 38h12M26 44h10" stroke="#E75A73" stroke-width="2.7" stroke-linecap="round"/><path d="M23 27h9" stroke="#FFB4C0" stroke-width="3" stroke-linecap="round"/>"##,
             ),
             "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => (
                 "#BE9AFF",
                 "#765CEB",
                 "IMG",
-                r#"<rect x="17" y="16" width="32" height="31" rx="6" fill="#FFFFFF" opacity=".97"/><circle cx="39" cy="25" r="4" fill="#FFC85A"/><path d="m20 42 10-11 7 7 5-5 7 9H20Z" fill="#70D8C0"/><path d="m20 42 8-8 5 5" fill="none" stroke="#5CB6EF" stroke-width="2" stroke-linecap="round"/>"#,
+                r##"<rect x="17" y="16" width="32" height="31" rx="6" fill="#FFFFFF" opacity=".97"/><circle cx="39" cy="25" r="4" fill="#FFC85A"/><path d="m20 42 10-11 7 7 5-5 7 9H20Z" fill="#70D8C0"/><path d="m20 42 8-8 5 5" fill="none" stroke="#5CB6EF" stroke-width="2" stroke-linecap="round"/>"##,
             ),
             "mp4" | "mov" | "mkv" | "webm" => (
                 "#FF9CBB",
                 "#D956A1",
                 "MOV",
-                r#"<rect x="16" y="17" width="34" height="29" rx="7" fill="#FFFFFF" opacity=".96"/><path d="m29 24 13 7.5L29 39V24Z" fill="#DD62A4"/><path d="M20 21h5M20 42h5M42 21h4M42 42h4" stroke="#FFC8DC" stroke-width="2" stroke-linecap="round"/>"#,
+                r##"<rect x="16" y="17" width="34" height="29" rx="7" fill="#FFFFFF" opacity=".96"/><path d="m29 24 13 7.5L29 39V24Z" fill="#DD62A4"/><path d="M20 21h5M20 42h5M42 21h4M42 42h4" stroke="#FFC8DC" stroke-width="2" stroke-linecap="round"/>"##,
             ),
             "mp3" | "wav" | "flac" | "aac" | "ogg" => (
                 "#FFC16E",
                 "#EA873F",
                 "AUDIO",
-                r#"<path d="M31 17v22.5a6.5 6.5 0 1 1-4-6V23l19-4v17.5a6.5 6.5 0 1 1-4-6V17l-11 2Z" fill="#FFFFFF" opacity=".97"/><path d="M34 24v4M38 22v7M42 21v8" stroke="#FFE5B6" stroke-width="2" stroke-linecap="round"/>"#,
+                r##"<path d="M31 17v22.5a6.5 6.5 0 1 1-4-6V23l19-4v17.5a6.5 6.5 0 1 1-4-6V17l-11 2Z" fill="#FFFFFF" opacity=".97"/><path d="M34 24v4M38 22v7M42 21v8" stroke="#FFE5B6" stroke-width="2" stroke-linecap="round"/>"##,
             ),
             "zip" | "7z" | "rar" | "tar" | "gz" => (
                 "#FFD06E",
                 "#D89639",
                 "ZIP",
-                r#"<path d="M23 14h20v36H23z" fill="#FFFFFF" opacity=".97"/><path d="M31 14v5h4v5h-4v5h4v5h-4v5h4v5h-4v6" stroke="#D79B3C" stroke-width="3" stroke-linejoin="round"/><path d="M26 19h3M39 19h2" stroke="#FFE6B8" stroke-width="2" stroke-linecap="round"/>"#,
+                r##"<path d="M23 14h20v36H23z" fill="#FFFFFF" opacity=".97"/><path d="M31 14v5h4v5h-4v5h4v5h-4v5h4v5h-4v6" stroke="#D79B3C" stroke-width="3" stroke-linejoin="round"/><path d="M26 19h3M39 19h2" stroke="#FFE6B8" stroke-width="2" stroke-linecap="round"/>"##,
             ),
             "rs" | "py" | "js" | "ts" | "go" | "toml" | "json" | "html" | "css" => (
                 "#7AB8FF",
                 "#4B6DE0",
                 "CODE",
-                r#"<path d="m28 22-10 10 10 10M38 22l10 10-10 10M35 18l-6 28" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>"#,
+                r##"<path d="m28 22-10 10 10 10M38 22l10 10-10 10M35 18l-6 28" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>"##,
             ),
             "csv" | "xls" | "xlsx" => (
                 "#65D5A4",
                 "#269B78",
                 "SHEET",
-                r#"<rect x="17" y="15" width="31" height="34" rx="4" fill="#FFFFFF" opacity=".97"/><path d="M17 26h31M17 37h31M28 26v23M38 26v23" stroke="#3EB58A" stroke-width="2"/><path d="m22 31 3 3-3 3" stroke="#8FE4BD" stroke-width="1.7" fill="none"/>"#,
+                r##"<rect x="17" y="15" width="31" height="34" rx="4" fill="#FFFFFF" opacity=".97"/><path d="M17 26h31M17 37h31M28 26v23M38 26v23" stroke="#3EB58A" stroke-width="2"/><path d="m22 31 3 3-3 3" stroke="#8FE4BD" stroke-width="1.7" fill="none"/>"##,
             ),
             "md" | "txt" | "doc" | "docx" | "rtf" => (
                 "#6ECDF4",
                 "#367ED8",
                 "DOC",
-                r#"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF" opacity=".97"/><path d="M38 13v10h9" fill="#DCEEFF"/><path d="M26 31h15M26 37h15M26 43h11" stroke="#4B9BEA" stroke-width="2.5" stroke-linecap="round"/>"#,
+                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF" opacity=".97"/><path d="M38 13v10h9" fill="#DCEEFF"/><path d="M26 31h15M26 37h15M26 43h11" stroke="#4B9BEA" stroke-width="2.5" stroke-linecap="round"/>"##,
             ),
             _ => (
                 "#AAB9D1",
                 "#71839F",
                 "FILE",
-                r#"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF" opacity=".96"/><path d="M38 13v10h9" fill="#E5ECF6"/><path d="M26 33h14M26 39h10" stroke="#8498B6" stroke-width="2.5" stroke-linecap="round"/>"#,
+                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF" opacity=".96"/><path d="M38 13v10h9" fill="#E5ECF6"/><path d="M26 33h14M26 39h10" stroke="#8498B6" stroke-width="2.5" stroke-linecap="round"/>"##,
             ),
         }
     };
 
     let svg_data = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{start}"/><stop offset="1" stop-color="{end}"/></linearGradient><linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".26"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs><rect x="1" y="1" width="62" height="62" rx="17" fill="url(#g)"/><path d="M18 2h28c9 0 16 7 16 16v3H2v-3C2 9 9 2 18 2Z" fill="url(#gloss)"/>{artwork}<text x="32" y="57" text-anchor="middle" font-family="Inter,Segoe UI,sans-serif" font-size="6.5" font-weight="700" letter-spacing=".7" fill="#FFFFFF" opacity=".88">{label}</text></svg>"#
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{start}"/><stop offset="1" stop-color="{end}"/></linearGradient><linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".26"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs><rect x="1" y="1" width="62" height="62" rx="17" fill="url(#g)"/><path d="M18 2h28c9 0 16 7 16 16v3H2v-3C2 9 9 2 18 2Z" fill="url(#gloss)"/>{artwork}<text x="32" y="57" text-anchor="middle" font-family="Inter,Segoe UI,sans-serif" font-size="6.5" font-weight="700" letter-spacing=".7" fill="#FFFFFF" opacity=".88">{label}</text></svg>"##
     );
 
     iced::widget::svg(iced::widget::svg::Handle::from_memory(svg_data.into_bytes()))
