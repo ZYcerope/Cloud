@@ -11,12 +11,12 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use thiserror::Error;
 use uuid::Uuid;
 
 pub const MAX_LIST_ENTRIES: usize = 2_000;
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CatalogView {
@@ -57,6 +57,62 @@ pub struct ScanSummary {
     pub file_bytes: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JournalOperation {
+    Upsert,
+    Remove,
+    Rename,
+    Rescan,
+}
+
+impl JournalOperation {
+    fn as_db(self) -> &'static str {
+        match self {
+            Self::Upsert => "upsert",
+            Self::Remove => "remove",
+            Self::Rename => "rename",
+            Self::Rescan => "rescan",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JournalStatus {
+    Pending,
+    InFlight,
+    Retry,
+    Committed,
+    Conflict,
+    Failed,
+}
+
+impl JournalStatus {
+    fn from_db(value: &str) -> Self {
+        match value {
+            "in_flight" => Self::InFlight,
+            "retry" => Self::Retry,
+            "committed" => Self::Committed,
+            "conflict" => Self::Conflict,
+            "failed" => Self::Failed,
+            _ => Self::Pending,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JournalEntry {
+    pub sequence: i64,
+    pub operation_id: String,
+    pub operation: JournalOperation,
+    pub source_path: Option<String>,
+    pub target_path: Option<String>,
+    pub status: JournalStatus,
+    pub attempts: u32,
+    pub not_before_ms: u64,
+    pub created_at_ms: u64,
+    pub last_error: Option<String>,
+}
+
 #[derive(Debug, Error)]
 pub enum CatalogError {
     #[error("catalog database error: {0}")]
@@ -69,6 +125,8 @@ pub enum CatalogError {
     NewerSchema,
     #[error("vault contains more than the supported one-million indexed entries")]
     IndexLimitExceeded,
+    #[error("change journal path must be a safe vault-relative path")]
+    InvalidJournalPath,
 }
 
 #[derive(Clone)]
@@ -113,7 +171,22 @@ impl Catalog {
             CREATE INDEX IF NOT EXISTS idx_files_recent
                 ON files(last_activity_unix_ms DESC);
             CREATE INDEX IF NOT EXISTS idx_files_starred
-                ON files(starred, name COLLATE NOCASE);",
+                ON files(starred, name COLLATE NOCASE);
+            CREATE TABLE IF NOT EXISTS change_journal (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                operation_id TEXT NOT NULL UNIQUE,
+                operation TEXT NOT NULL CHECK (operation IN ('upsert', 'remove', 'rename', 'rescan')),
+                source_path TEXT,
+                target_path TEXT,
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'in_flight', 'retry', 'committed', 'conflict', 'failed')),
+                attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+                not_before_ms INTEGER NOT NULL DEFAULT 0,
+                created_at_ms INTEGER NOT NULL,
+                last_error TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_journal_pending
+                ON change_journal(status, not_before_ms, sequence);",
         )?;
         connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
 
@@ -129,8 +202,7 @@ impl Catalog {
         let root = fs::canonicalize(root.as_ref())?;
         let generation = Uuid::new_v4().to_string();
         let mut connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
-        let transaction =
-            connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut insert = transaction.prepare_cached(
             "INSERT INTO files (
                 id, relative_path, parent_path, name, is_directory, size_bytes,
@@ -161,6 +233,7 @@ impl Catalog {
                     || name == "."
                     || name == ".."
                     || name.ends_with(".partial")
+                    || name.ends_with(".tmp")
                     || name == ".cloud"
                 {
                     continue;
@@ -185,6 +258,27 @@ impl Catalog {
                     .map(|value| value.as_millis().min(i64::MAX as u128) as u64)
                     .unwrap_or_default();
 
+                let previous = transaction
+                    .query_row(
+                        "SELECT is_directory, size_bytes, modified_unix_ms
+                         FROM files WHERE relative_path = ?1",
+                        params![relative_path],
+                        |row| {
+                            Ok((
+                                row.get::<_, i64>(0)? != 0,
+                                row.get::<_, i64>(1)?,
+                                row.get::<_, i64>(2)?,
+                            ))
+                        },
+                    )
+                    .optional()?;
+                let needs_upload =
+                    previous.is_none_or(|(was_directory, old_size, old_modified)| {
+                        was_directory != is_directory
+                            || old_size != size_bytes.min(i64::MAX as u64) as i64
+                            || old_modified != modified_unix_ms.min(i64::MAX as u64) as i64
+                    });
+
                 insert.execute(params![
                     Uuid::new_v4().to_string(),
                     relative_path,
@@ -196,8 +290,17 @@ impl Catalog {
                     generation,
                 ])?;
 
-                if summary.indexed_entries >= 1_000_000 {
-                    return Err(CatalogError::IndexLimitExceeded);
+                if needs_upload {
+                    transaction.execute(
+                        "INSERT INTO change_journal (
+                            operation_id, operation, source_path, created_at_ms
+                         ) VALUES (?1, 'upsert', ?2, ?3)",
+                        params![
+                            Uuid::new_v4().to_string(),
+                            relative_path,
+                            unix_time_ms().min(i64::MAX as u64) as i64,
+                        ],
+                    )?;
                 }
                 summary.indexed_entries += 1;
                 summary.file_bytes = summary.file_bytes.saturating_add(size_bytes);
@@ -208,10 +311,28 @@ impl Catalog {
         }
 
         drop(insert);
-        transaction.execute(
-            "DELETE FROM files WHERE scan_generation != ?1",
-            params![generation],
-        )?;
+        let stale_paths = {
+            let mut statement = transaction
+                .prepare_cached("SELECT relative_path FROM files WHERE scan_generation != ?1")?;
+            let rows = statement.query_map(params![generation], |row| row.get::<_, String>(0))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        for stale_path in stale_paths {
+            transaction.execute(
+                "INSERT INTO change_journal (
+                    operation_id, operation, source_path, created_at_ms
+                 ) VALUES (?1, 'remove', ?2, ?3)",
+                params![
+                    Uuid::new_v4().to_string(),
+                    stale_path,
+                    unix_time_ms().min(i64::MAX as u64) as i64,
+                ],
+            )?;
+            transaction.execute(
+                "DELETE FROM files WHERE relative_path = ?1",
+                params![stale_path],
+            )?;
+        }
         transaction.commit()?;
         Ok(summary)
     }
@@ -224,9 +345,7 @@ impl Catalog {
     ) -> Result<CatalogListing, CatalogError> {
         let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
         let ordering = match view {
-            CatalogView::All => {
-                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE"
-            }
+            CatalogView::All => "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE",
             CatalogView::Recent => "last_activity_unix_ms DESC, name COLLATE NOCASE",
             CatalogView::Favorites => {
                 "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE"
@@ -244,10 +363,24 @@ impl Catalog {
              LIMIT ?5"
         );
         let mut statement = connection.prepare(&sql)?;
-        let recent = if view == CatalogView::Recent { 1_i64 } else { 0_i64 };
-        let favorites = if view == CatalogView::Favorites { 1_i64 } else { 0_i64 };
+        let recent = if view == CatalogView::Recent {
+            1_i64
+        } else {
+            0_i64
+        };
+        let favorites = if view == CatalogView::Favorites {
+            1_i64
+        } else {
+            0_i64
+        };
         let rows = statement.query_map(
-            params![parent_path, query.trim(), recent, favorites, MAX_LIST_ENTRIES as i64 + 1],
+            params![
+                parent_path,
+                query.trim(),
+                recent,
+                favorites,
+                MAX_LIST_ENTRIES as i64 + 1
+            ],
             row_to_entry,
         )?;
         let mut entries = rows.collect::<Result<Vec<_>, _>>()?;
@@ -275,17 +408,129 @@ impl Catalog {
         Ok(changed > 0)
     }
 
+    /// Atomically reconciles one watcher upsert with the durable upload journal.
+    /// The path is checked against the canonical vault root and symlinks are ignored.
+    pub fn record_upsert(
+        &self,
+        root: impl AsRef<Path>,
+        relative_path: &str,
+        now_ms: u64,
+    ) -> Result<bool, CatalogError> {
+        validate_journal_paths(JournalOperation::Upsert, Some(relative_path), None)?;
+        let root = fs::canonicalize(root.as_ref())?;
+        let path = root.join(relative_path);
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return self.record_remove(relative_path, now_ms);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if metadata.file_type().is_symlink() || (!metadata.is_file() && !metadata.is_dir()) {
+            return Ok(false);
+        }
+        let canonical = fs::canonicalize(&path)?;
+        if !canonical.starts_with(&root) {
+            return Err(CatalogError::InvalidJournalPath);
+        }
+
+        let name = path
+            .file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if name.is_empty() {
+            return Err(CatalogError::InvalidJournalPath);
+        }
+        let parent_path = Path::new(relative_path)
+            .parent()
+            .map(normalize_path)
+            .unwrap_or_default();
+        let is_directory = metadata.is_dir();
+        let size_bytes = if is_directory { 0 } else { metadata.len() };
+        let modified_unix_ms = metadata
+            .modified()
+            .ok()
+            .and_then(|value| value.duration_since(UNIX_EPOCH).ok())
+            .map(|value| value.as_millis().min(i64::MAX as u128) as u64)
+            .unwrap_or_default();
+
+        let mut connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO files (
+                id, relative_path, parent_path, name, is_directory, size_bytes,
+                modified_unix_ms, scan_generation
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'watcher')
+             ON CONFLICT(relative_path) DO UPDATE SET
+                parent_path = excluded.parent_path,
+                name = excluded.name,
+                is_directory = excluded.is_directory,
+                size_bytes = excluded.size_bytes,
+                modified_unix_ms = excluded.modified_unix_ms,
+                scan_generation = excluded.scan_generation",
+            params![
+                Uuid::new_v4().to_string(),
+                relative_path,
+                parent_path,
+                name,
+                if is_directory { 1_i64 } else { 0_i64 },
+                size_bytes.min(i64::MAX as u64) as i64,
+                modified_unix_ms.min(i64::MAX as u64) as i64,
+            ],
+        )?;
+        transaction.execute(
+            "INSERT INTO change_journal (
+                operation_id, operation, source_path, created_at_ms
+             ) VALUES (?1, 'upsert', ?2, ?3)",
+            params![
+                Uuid::new_v4().to_string(),
+                relative_path,
+                now_ms.min(i64::MAX as u64) as i64,
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    /// Atomically removes a catalog path (including descendants) and journals
+    /// the remote tombstone intent. File bytes are never deleted by this method.
+    pub fn record_remove(&self, relative_path: &str, now_ms: u64) -> Result<bool, CatalogError> {
+        validate_journal_paths(JournalOperation::Remove, Some(relative_path), None)?;
+        let mut connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = transaction.execute(
+            "DELETE FROM files WHERE relative_path = ?1
+                OR substr(relative_path, 1, length(?1) + 1) = ?1 || '/'",
+            params![relative_path],
+        )?;
+        if changed > 0 {
+            transaction.execute(
+                "INSERT INTO change_journal (
+                    operation_id, operation, source_path, created_at_ms
+                 ) VALUES (?1, 'remove', ?2, ?3)",
+                params![
+                    Uuid::new_v4().to_string(),
+                    relative_path,
+                    now_ms.min(i64::MAX as u64) as i64,
+                ],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(changed > 0)
+    }
+
     /// Moves a catalog path prefix while retaining stable IDs, favorites and recent timestamps.
+    /// The rename and its journal record commit together.
     pub fn rename_prefix(&self, from: &str, to: &str) -> Result<(), CatalogError> {
         let from = from.trim_end_matches('/');
         let to = to.trim_end_matches('/');
-        if from.is_empty() || to.is_empty() || from == to {
+        validate_journal_paths(JournalOperation::Rename, Some(from), Some(to))?;
+        if from == to {
             return Ok(());
         }
 
         let mut connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
-        let transaction =
-            connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut statement = transaction.prepare(
             "SELECT relative_path FROM files
              WHERE relative_path = ?1
@@ -296,7 +541,12 @@ impl Catalog {
             .collect::<Result<Vec<_>, _>>()?;
         drop(statement);
 
-        for old_path in affected {
+        if affected.is_empty() {
+            transaction.commit()?;
+            return Ok(());
+        }
+
+        for old_path in &affected {
             let new_path = if old_path == from {
                 to.to_owned()
             } else {
@@ -314,9 +564,150 @@ impl Catalog {
                 params![new_path, parent, name, old_path],
             )?;
         }
+        transaction.execute(
+            "INSERT INTO change_journal (
+                operation_id, operation, source_path, target_path, created_at_ms
+             ) VALUES (?1, 'rename', ?2, ?3, ?4)",
+            params![
+                Uuid::new_v4().to_string(),
+                from,
+                to,
+                unix_time_ms().min(i64::MAX as u64) as i64,
+            ],
+        )?;
 
         transaction.commit()?;
         Ok(())
+    }
+
+    /// Appends a durable local mutation before a transfer scheduler reports it as queued.
+    /// Paths are stored relative to the vault; file contents and credentials never enter the journal.
+    pub fn append_change(
+        &self,
+        operation: JournalOperation,
+        source_path: Option<&str>,
+        target_path: Option<&str>,
+        now_ms: u64,
+    ) -> Result<i64, CatalogError> {
+        validate_journal_paths(operation, source_path, target_path)?;
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        connection.execute(
+            "INSERT INTO change_journal (
+                operation_id, operation, source_path, target_path, created_at_ms
+             ) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                Uuid::new_v4().to_string(),
+                operation.as_db(),
+                source_path,
+                target_path,
+                now_ms.min(i64::MAX as u64) as i64,
+            ],
+        )?;
+        Ok(connection.last_insert_rowid())
+    }
+
+    /// Returns due work in durable sequence order. The scheduler must claim entries
+    /// with mark_processing before dispatching transfers.
+    pub fn pending_changes(
+        &self,
+        now_ms: u64,
+        limit: usize,
+    ) -> Result<Vec<JournalEntry>, CatalogError> {
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let mut statement = connection.prepare_cached(
+            "SELECT sequence, operation_id, operation, source_path, target_path,
+                    status, attempts, not_before_ms, created_at_ms, last_error
+             FROM change_journal
+             WHERE status IN ('pending', 'retry') AND not_before_ms <= ?1
+             ORDER BY sequence
+             LIMIT ?2",
+        )?;
+        let rows = statement.query_map(
+            params![
+                now_ms.min(i64::MAX as u64) as i64,
+                limit.clamp(1, 1_000) as i64,
+            ],
+            row_to_journal_entry,
+        )?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn mark_processing(&self, sequence: i64) -> Result<bool, CatalogError> {
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let changed = connection.execute(
+            "UPDATE change_journal SET status = 'in_flight', last_error = NULL
+             WHERE sequence = ?1 AND status IN ('pending', 'retry')",
+            params![sequence],
+        )?;
+        Ok(changed == 1)
+    }
+
+    pub fn mark_retry(
+        &self,
+        sequence: i64,
+        now_ms: u64,
+        delay_ms: u64,
+        error: &str,
+    ) -> Result<bool, CatalogError> {
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let message = error.chars().take(512).collect::<String>();
+        let not_before = now_ms.saturating_add(delay_ms).min(i64::MAX as u64);
+        let changed = connection.execute(
+            "UPDATE change_journal
+             SET status = 'retry', attempts = attempts + 1,
+                 not_before_ms = ?1, last_error = ?2
+             WHERE sequence = ?3 AND status = 'in_flight'",
+            params![not_before as i64, message, sequence],
+        )?;
+        Ok(changed == 1)
+    }
+
+    pub fn mark_committed(&self, sequence: i64) -> Result<bool, CatalogError> {
+        self.mark_terminal(sequence, "committed")
+    }
+
+    pub fn mark_conflict(&self, sequence: i64, reason: &str) -> Result<bool, CatalogError> {
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let message = reason.chars().take(512).collect::<String>();
+        let changed = connection.execute(
+            "UPDATE change_journal SET status = 'conflict', last_error = ?1
+             WHERE sequence = ?2 AND status = 'in_flight'",
+            params![message, sequence],
+        )?;
+        Ok(changed == 1)
+    }
+
+    pub fn mark_failed(&self, sequence: i64, reason: &str) -> Result<bool, CatalogError> {
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let message = reason.chars().take(512).collect::<String>();
+        let changed = connection.execute(
+            "UPDATE change_journal SET status = 'failed', last_error = ?1
+             WHERE sequence = ?2 AND status = 'in_flight'",
+            params![message, sequence],
+        )?;
+        Ok(changed == 1)
+    }
+
+    /// A process crash must not strand jobs in the in-flight state forever.
+    pub fn recover_in_flight(&self) -> Result<usize, CatalogError> {
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        connection
+            .execute(
+                "UPDATE change_journal SET status = 'pending'
+                 WHERE status = 'in_flight'",
+                [],
+            )
+            .map_err(Into::into)
+    }
+
+    fn mark_terminal(&self, sequence: i64, status: &'static str) -> Result<bool, CatalogError> {
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let changed = connection.execute(
+            "UPDATE change_journal SET status = ?1, last_error = NULL
+             WHERE sequence = ?2 AND status = 'in_flight'",
+            params![status, sequence],
+        )?;
+        Ok(changed == 1)
     }
 
     pub fn stats(&self) -> Result<CatalogStats, CatalogError> {
@@ -350,6 +741,63 @@ impl Catalog {
             .optional()
             .map_err(Into::into)
     }
+}
+
+fn validate_journal_paths(
+    operation: JournalOperation,
+    source_path: Option<&str>,
+    target_path: Option<&str>,
+) -> Result<(), CatalogError> {
+    let valid = |value: &str| {
+        !value.is_empty()
+            && !Path::new(value).is_absolute()
+            && !value.contains('\\')
+            && !value.chars().any(char::is_control)
+            && value
+                .split('/')
+                .all(|part| !part.is_empty() && part != "." && part != "..")
+    };
+
+    let valid_shape = match operation {
+        JournalOperation::Upsert | JournalOperation::Remove => {
+            source_path.is_some_and(valid) && target_path.is_none()
+        }
+        JournalOperation::Rename => {
+            source_path.is_some_and(valid) && target_path.is_some_and(valid)
+        }
+        JournalOperation::Rescan => source_path.is_none() && target_path.is_none(),
+    };
+
+    if valid_shape {
+        Ok(())
+    } else {
+        Err(CatalogError::InvalidJournalPath)
+    }
+}
+
+fn row_to_journal_entry(row: &Row<'_>) -> rusqlite::Result<JournalEntry> {
+    let operation: String = row.get(2)?;
+    let status: String = row.get(5)?;
+    let attempts: i64 = row.get(6)?;
+    let not_before: i64 = row.get(7)?;
+    let created_at: i64 = row.get(8)?;
+    Ok(JournalEntry {
+        sequence: row.get(0)?,
+        operation_id: row.get(1)?,
+        operation: match operation.as_str() {
+            "remove" => JournalOperation::Remove,
+            "rename" => JournalOperation::Rename,
+            "rescan" => JournalOperation::Rescan,
+            _ => JournalOperation::Upsert,
+        },
+        source_path: row.get(3)?,
+        target_path: row.get(4)?,
+        status: JournalStatus::from_db(&status),
+        attempts: attempts.max(0) as u32,
+        not_before_ms: not_before.max(0) as u64,
+        created_at_ms: created_at.max(0) as u64,
+        last_error: row.get(9)?,
+    })
 }
 
 fn row_to_entry(row: &Row<'_>) -> rusqlite::Result<CatalogEntry> {
@@ -406,7 +854,7 @@ pub fn default_catalog_path() -> PathBuf {
 
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        return std::env::var_os("XDG_DATA_HOME")
+        std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .or_else(|| {
                 std::env::var_os("HOME")
@@ -415,7 +863,7 @@ pub fn default_catalog_path() -> PathBuf {
             })
             .unwrap_or_else(std::env::temp_dir)
             .join("Cloud")
-            .join("catalog.sqlite3");
+            .join("catalog.sqlite3")
     }
 
     #[cfg(not(any(unix, target_os = "windows")))]
@@ -480,9 +928,7 @@ mod tests {
         let favorites = catalog
             .list(None, "", CatalogView::Favorites)
             .expect("favorites");
-        let recent = catalog
-            .list(None, "", CatalogView::Recent)
-            .expect("recent");
+        let recent = catalog.list(None, "", CatalogView::Recent).expect("recent");
         assert_eq!(favorites.entries[0].name, "brief.md");
         assert_eq!(recent.entries[0].last_activity_unix_ms, 1234);
     }
@@ -499,12 +945,8 @@ mod tests {
         catalog.scan_root(&root).expect("first scan");
         fs::remove_file(file).expect("remove source");
         catalog.scan_root(&root).expect("second scan");
-        assert!(catalog
-            .get("remove-me.txt")
-            .expect("lookup")
-            .is_none());
+        assert!(catalog.get("remove-me.txt").expect("lookup").is_none());
     }
-
 
     #[test]
     fn rename_preserves_favorites_and_recent_activity() {
@@ -525,11 +967,121 @@ mod tests {
         catalog
             .rename_prefix("before", "after")
             .expect("rename catalog path");
-        let renamed = catalog.get("after/notes.md").expect("query").expect("entry");
+        let renamed = catalog
+            .get("after/notes.md")
+            .expect("query")
+            .expect("entry");
         assert!(renamed.starred);
         assert_eq!(renamed.last_activity_unix_ms, 9876);
         assert_eq!(renamed.parent_path, "after");
         assert!(catalog.get("before/notes.md").expect("query").is_none());
+    }
+
+    #[test]
+    fn durable_journal_tracks_retry_and_recovers_in_flight_work() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let database = temporary.path().join("catalog.sqlite3");
+        let catalog = Catalog::open(&database).expect("catalog opens");
+        let sequence = catalog
+            .append_change(JournalOperation::Upsert, Some("docs/plan.md"), None, 1_000)
+            .expect("append change");
+
+        let pending = catalog.pending_changes(1_000, 16).expect("pending changes");
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].sequence, sequence);
+        assert_eq!(pending[0].status, JournalStatus::Pending);
+
+        assert!(catalog.mark_processing(sequence).expect("claim work"));
+        assert!(
+            catalog
+                .mark_retry(sequence, 2_000, 5_000, "temporary network error")
+                .expect("schedule retry")
+        );
+        assert!(
+            catalog
+                .pending_changes(6_999, 16)
+                .expect("not due")
+                .is_empty()
+        );
+        let due = catalog.pending_changes(7_000, 16).expect("retry due");
+        assert_eq!(due[0].attempts, 1);
+        assert_eq!(due[0].status, JournalStatus::Retry);
+
+        assert!(catalog.mark_processing(sequence).expect("claim retry"));
+        assert_eq!(catalog.recover_in_flight().expect("recover"), 1);
+        let recovered = catalog.pending_changes(7_000, 16).expect("recovered");
+        assert_eq!(recovered[0].status, JournalStatus::Pending);
+    }
+
+    #[test]
+    fn journal_rejects_absolute_and_parent_traversal_paths() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let catalog =
+            Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog opens");
+        assert!(matches!(
+            catalog.append_change(JournalOperation::Remove, Some("../outside.txt"), None, 1,),
+            Err(CatalogError::InvalidJournalPath)
+        ));
+        assert!(matches!(
+            catalog.append_change(
+                JournalOperation::Rename,
+                Some("safe.txt"),
+                Some("/outside.txt"),
+                1,
+            ),
+            Err(CatalogError::InvalidJournalPath)
+        ));
+    }
+
+    #[test]
+    fn watcher_upsert_updates_metadata_and_journals_in_one_operation() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(&root).expect("vault");
+        let file = root.join("draft.md");
+        fs::write(&file, "one").expect("write file");
+        let catalog =
+            Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog opens");
+
+        assert!(
+            catalog
+                .record_upsert(&root, "draft.md", 10)
+                .expect("record upsert")
+        );
+        let entry = catalog.get("draft.md").expect("query").expect("entry");
+        let pending = catalog.pending_changes(10, 10).expect("journal");
+        assert_eq!(entry.size_bytes, 3);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].operation, JournalOperation::Upsert);
+
+        fs::write(&file, "updated").expect("rewrite file");
+        catalog
+            .record_upsert(&root, "draft.md", 20)
+            .expect("record second upsert");
+        let updated = catalog.get("draft.md").expect("query").expect("entry");
+        assert_eq!(updated.id, entry.id);
+        assert_eq!(updated.size_bytes, 7);
+    }
+
+    #[test]
+    fn watcher_remove_records_tombstone_intent_without_touching_file_bytes() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(root.join("folder")).expect("folder");
+        fs::write(root.join("folder").join("note.txt"), "preserved").expect("file");
+        let catalog =
+            Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog opens");
+        catalog.scan_root(&root).expect("scan");
+
+        assert!(catalog.record_remove("folder", 100).expect("record remove"));
+        assert!(catalog.get("folder/note.txt").expect("query").is_none());
+        assert!(root.join("folder").join("note.txt").exists());
+        let pending = catalog.pending_changes(100, 10).expect("journal");
+        assert!(
+            pending
+                .iter()
+                .any(|entry| entry.operation == JournalOperation::Remove)
+        );
     }
 
     #[test]
@@ -543,9 +1095,7 @@ mod tests {
         let catalog =
             Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog opens");
         catalog.scan_root(&root).expect("scan");
-        let listing = catalog
-            .list(Some(""), "", CatalogView::All)
-            .expect("list");
+        let listing = catalog.list(Some(""), "", CatalogView::All).expect("list");
         assert_eq!(listing.entries.len(), MAX_LIST_ENTRIES);
         assert!(listing.truncated);
     }

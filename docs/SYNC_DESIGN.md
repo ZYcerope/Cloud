@@ -1,147 +1,167 @@
-# Cloud sync architecture
+# Cloud synchronization design
 
-This document defines the intended multi-device model. It is a design contract for future work, not a claim that remote synchronization is already implemented.
+This document defines the multi-device behavior and safety invariants for Cloud. The current 0.1.4 implementation provides the local watcher, transactional change journal, bounded dispatch queue, FastCDC 2020 chunk-boundary discovery, per-chunk BLAKE3 digests and authenticated-encryption primitives. It does not provide the remote service or transfer worker.
 
 ## Product behavior
 
 Cloud should behave like a local-first drive:
 
-1. Files already materialized on the device remain readable while offline.
-2. File metadata is available without downloading every file body.
-3. Local changes are journaled durably before being scheduled for upload.
-4. Remote changes are discovered incrementally using a server cursor.
-5. Large files transfer as bounded streams and resumable chunks.
-6. A file is marked synced only after the server confirms the committed manifest and the client verifies integrity.
-7. Conflicting edits are preserved; the default behavior is never silent last-write-wins.
+1. Files already materialized on a device remain readable while offline.
+2. File metadata can be enumerated without downloading every file body.
+3. Local mutations are journaled durably before a scheduler hands them to a worker.
+4. Remote changes are discovered incrementally using a server-issued cursor.
+5. Large files move as encrypted, bounded, resumable chunks.
+6. A file is marked synced only after a remote commit and local integrity verification.
+7. Conflicting edits are preserved; no silent last-write-wins.
+8. Shared access is enforced by the service on every operation, not by an unguessable URL alone.
+9. Deletion is represented as a tombstone with a retention window, allowing other devices to converge safely.
 
-## Core layers
+## Implemented local event path
 
 ```mermaid
-flowchart TB
-    FS["Local filesystem / vault"] --> WATCH["Native watcher hints"]
-    WATCH --> RECON["Reconciler"]
-    RECON --> CATALOG["Local metadata catalog"]
-    RECON --> JOURNAL["Durable change journal"]
-    CATALOG --> UI["Desktop UI"]
-    JOURNAL --> SCHED["Bounded transfer scheduler"]
-    SCHED --> TRANSFER["Resumable transfer engine"]
-    TRANSFER --> API["Versioned sync API"]
-    API --> META["Server metadata + revision log"]
-    API --> BLOB["Immutable object storage"]
-    META --> CURSOR["Per-device change cursor"]
+flowchart TD
+    FS["Vault filesystem"] --> WATCH["notify recursive watcher"]
+    WATCH --> BATCH["250 ms debounce / coalesce"]
+    BATCH --> OVERFLOW{"Overflow or ambiguous rename?"}
+    OVERFLOW -->|Yes| RESCAN["Append rescan intent + transactional scan"]
+    OVERFLOW -->|No| APPLY["Apply event to catalog"]
+    APPLY --> J["Commit metadata + journal row"]
+    RESCAN --> J
+    J --> SCHED["Read due entries"]
+    SCHED --> CLAIM["Claim in SQLite"]
+    CLAIM --> QUEUE["Bounded Tokio queue"]
+    QUEUE -. "future remote worker" .-> TRANSFER["Resumable encrypted transfer"]
 ```
 
-### Local metadata catalog
+- Native events are hints only. Missed/ambiguous signals request reconciliation.
+- The watcher channel is bounded at the application boundary; overflow raises a rescan flag.
+- Events are coalesced to avoid a storm of duplicate writes.
+- Internal `.cloud`, `.partial` and temporary files are excluded.
+- Paths are converted to relative paths and validated before journal insertion.
+- SQLite is updated away from the UI event loop.
+- Journal changes and catalog upsert/remove/rename updates commit in one transaction.
 
-The catalog stores file identity, parent identity, display name, relative path, size, modification time, content digest, materialization state, sync state and last committed remote revision. It should not store file contents.
+The local journal states are `pending`, `in_flight`, `retry`, `committed`, `conflict` and `failed`. After an application crash, any stranded `in_flight` row is returned to `pending`. Retry delays use capped exponential backoff with deterministic per-operation jitter.
 
-Recommended invariants:
+## Local metadata catalog
 
-- A stable opaque item ID is independent of the current file name or path.
-- A rename changes metadata and the journal, not the object's content hash.
-- The catalog is reconstructible from the vault plus the remote manifest.
-- Metadata migrations are explicit, transactional and versioned.
-- The UI reads paginated snapshots; it does not recursively scan the entire vault on every render.
+The catalog stores stable item IDs, parent paths, display names, relative paths, size, modification time, content digest when known, materialization state, sync state and committed remote revision. It never stores file content.
 
-### Watchers and reconciliation
+Invariants:
+- Stable item IDs are independent of names and paths.
+- A rename changes path metadata and the journal, not the content digest.
+- Rebuilding the catalog is non-destructive to local files.
+- Migrations are explicit, transactional and versioned.
+- UI queries are bounded and never recursively scan the vault during render.
 
-Native filesystem events are hints that something may have changed. They may be coalesced, dropped during sleep, or overflow their platform queue. The watcher therefore does not define truth.
+## Remote metadata model
 
-The reconciler should:
+The service should keep immutable file revisions and a monotonic change log:
+- `account_id`: tenant boundary;
+- `item_id`: stable logical file/folder identity;
+- `revision_id`: immutable version identity;
+- `parent_revision_id`: base revision used for optimistic concurrency;
+- `object_id`: opaque encrypted object identifier;
+- `cursor`: opaque per-account change-feed position;
+- `device_id`: enrolled client identity.
 
-- Debounce noisy bursts and coalesce repeated events for the same item.
-- Re-stat changed paths and reject paths outside the vault.
-- Ignore temporary partial files and Cloud's own internal metadata directory.
-- Detect rename/move where the platform provides enough identity information; otherwise treat it as a delete/create pair and reconcile by file identity or digest.
-- Run a bounded periodic scan to recover missed events.
-- Avoid hashing unchanged files; use metadata as a cheap first filter and re-hash when content may have changed.
+Do not derive object-store keys from file names or user-provided paths. The server validates every identifier, revision precondition, quota and permission.
 
-## Change journal and state machine
+## Upload and download
 
-Each mutation is appended to a durable local journal before the UI reports it as queued. Suggested states:
+### Upload
+1. Resolve the base remote revision and ensure it still matches the last observed revision.
+2. Read the local source through a bounded buffer.
+3. Generate a per-revision DEK, split content into deterministic content-defined chunks using the versioned FastCDC parameters and encrypt each chunk independently with XChaCha20-Poly1305.
+4. Bind account, item, revision and chunk index as AEAD associated data.
+5. Compute a BLAKE3 digest over each ciphertext chunk for transport integrity; keep plaintext content digest client-side if the privacy design requires it.
+6. Ask the service for a resumable upload session and missing chunk ranges.
+7. Send only missing chunks through a bounded in-flight window.
+8. Verify every chunk and commit an immutable revision manifest.
+9. Mark the journal row committed only after the service returns the durable revision and cursor.
 
-```text
-discovered -> queued -> preparing -> transferring -> verifying -> committed
-                                         /
-                    -> retry_wait --------
-                   -> conflict
-                   -> cancelled
-                   -> failed_permanent
-```
+### Download
+1. Fetch an authorized immutable manifest and key envelope.
+2. Download missing chunks to temporary files.
+3. Verify ciphertext digests before decrypting.
+4. Authenticate/decrypt each chunk using its nonce and associated data.
+5. Verify final size and object digest.
+6. Flush and atomically install the local file only after full verification.
 
-- Every operation has a stable idempotency key.
-- A retry reuses the same logical operation ID.
-- Upload cancellation removes the local in-flight task, not the local file.
-- Backoff is bounded and jittered; permanent authorization or validation errors do not retry forever.
-- A bounded worker count and bounded in-flight bytes provide backpressure.
-- The journal is compacted only after the committed server revision is safely recorded.
-
-## Content and transfer model
-
-Use immutable content-addressed objects, with a file manifest that maps an item revision to ordered chunk digests. BLAKE3 is used for integrity and deduplication identifiers; it is not encryption.
-
-For each upload:
-
-1. Create or resume an upload session using the item ID, proposed revision and manifest metadata.
-2. Stream chunks with a fixed buffer and bounded concurrency.
-3. Let the server verify each chunk's length and digest.
-4. Commit the manifest only after every required chunk is present.
-5. Receive the committed revision and change cursor.
-6. Mark the local journal operation committed in one local transaction.
-
-Downloads use the same integrity checks and write to temporary files. A destination becomes visible only after the complete object has been verified and atomically installed.
-
-Do not make chunk size or worker count a marketing constant. Tune them using the benchmark protocol in [PERFORMANCE.md](PERFORMANCE.md).
-
-## Incremental change feed
-
-Every successful server mutation advances a monotonically increasing change cursor within the relevant account or namespace. Each device stores its last acknowledged cursor.
-
-A client asks for changes after that cursor and applies pages transactionally. If the cursor expires or the server cannot supply a consistent continuation, the client performs a manifest reconciliation instead of guessing.
-
-Metadata and object content are separate. A metadata page must not implicitly download file bodies.
+Retries reuse the same operation ID and upload session. A partial file is never exposed as complete.
 
 ## Conflict handling
 
-A conflict occurs when the base revision used by a client is no longer the current server revision.
+A conflict occurs when a client submits a mutation based on a revision that is no longer current.
 
-- Preserve both byte sequences.
-- Do not silently overwrite the remote or local version.
-- Keep the server revision as the canonical shared item until the user chooses a resolution.
-- Store the local edit as a conflict copy with clear provenance.
-- Offer compare, keep both, or replace actions only after displaying which revision each action affects.
+- Preserve both byte sequences and their revision ancestry.
+- Do not silently replace the local or remote object.
+- Keep the current shared revision canonical until the user resolves the conflict.
+- Save the losing edit as a separate conflict copy with provenance.
+- Offer compare, keep both or replace only after showing the affected revision IDs.
+- A stale delete or rename must fail its revision precondition rather than destroy newer data.
 
-Concurrent renames, moves and deletes need explicit server-side precondition checks. A stale delete must not erase a newer revision.
+## Version history and deletion
 
-## Deletion and history
+Every committed content change creates an immutable revision. History needs:
+- author/device identity and timestamp;
+- parent revision and content/object manifest;
+- version retention policy and quota accounting;
+- restore as a new revision (never rewriting history);
+- conflict copies retained until a user makes a clear decision.
 
-Deletion is represented remotely as a tombstone, not immediate physical erasure. Tombstones participate in the change feed so another device cannot resurrect a deleted item by replaying an old upload.
+Deletion produces a tombstone in the change feed. A retention policy governs recently deleted items and historical versions. Permanent erasure is a separate authorized operation with audit history.
 
-A retention policy governs recently deleted items and immutable revisions. Permanent erasure is a separate, explicit operation with appropriate authorization and audit history.
+## Sharing
 
-## Security boundaries
+A share is a server-side ACL object with:
+- opaque share ID;
+- viewer/editor permission;
+- optional expiry and password-protected access flow;
+- optional download limit;
+- revocation timestamp;
+- audit events and item/revision scope.
 
-Before exposing remote sync:
+Share links must not expose raw storage keys, encryption keys or long-lived bearer tokens. The service enforces permissions for every metadata and transfer request. An E2EE design must also define how recipients receive only the appropriate item key.
 
-- Authenticate users and enroll devices with revocable credentials.
-- Authorize every item, revision and object operation server-side.
-- Use TLS and short-lived scoped transfer capabilities.
-- Validate object size, chunk index, digest, namespace and quota.
-- Encrypt data at rest and complete a reviewed end-to-end encryption/key-recovery design before claiming the service operator cannot read customer files.
-- Protect change cursors and mutation requests against replay.
-- Never treat a content hash as proof of sender identity or authorization.
+## Account and device authentication
 
-Do not implement custom cryptography. Use established, reviewed cryptographic libraries and obtain security review for the key lifecycle.
+Use OIDC Authorization Code with PKCE (S256) for identity. Validate provider metadata and ID tokens, including signature, issuer, audience, expiry and nonce. Use short-lived access tokens and refresh-token rotation. Store tokens only in OS credential stores.
+
+Each device receives an opaque device ID and a revocable device credential. A lost/revoked device must lose API access and any future key envelope access. Device enrollment, key distribution and recovery need an explicit security design.
+
+## End-to-end encryption
+
+The current library provides FastCDC 2020 streaming chunk boundaries, per-chunk BLAKE3 digests, XChaCha20-Poly1305 chunk AEAD and DEK wrapping primitives. Before an E2EE claim:
+- define account root key and device key hierarchy;
+- define authenticated device-to-device key envelope exchange;
+- define recovery/recovery-key rotation and lost-device revocation;
+- encrypt sensitive names and file metadata, not only file bodies;
+- specify what metadata remains visible to the service;
+- test replay, reordering, truncation, corruption and cross-item ciphertext substitution;
+- commission an independent cryptographic review.
+
+Do not write custom cryptography. BLAKE3 is an integrity/hash primitive, not encryption or identity proof.
+
+## Platform integration
+
+The same engine can support provider adapters:
+- Apple File Provider for macOS and future iOS/iPadOS;
+- Windows Cloud Files API for Files On-Demand placeholders/hydration;
+- Linux GVfs/FUSE integration where desktop behavior and permissions are understood.
+
+Platform placeholders must never be marked available offline until the client actually has a verified local copy.
 
 ## Rollout sequence
 
-1. Durable local metadata catalog and schema migrations.
-2. Local change journal with crash-recovery tests.
-3. Reconciliation and platform watcher adapters.
-4. Authentication, device enrollment and server metadata API.
-5. Immutable object adapter and resumable transfer protocol.
-6. Two-device integration tests with offline/online transitions.
-7. Conflict, tombstone, version-history and restore tests.
-8. Security review, load tests, observability and production operations.
+1. Local watcher, reconciliation, durable journal and recovery tests (current foundation).
+2. Local scheduler, cancellation and crash-recovery integration.
+3. OIDC provider configuration and token verification.
+4. Device enrollment/revocation and remote metadata service.
+5. Encrypted immutable object storage and resumable transfer worker.
+6. Two-device tests across online/offline and simultaneous edits.
+7. Conflict UI, version history, tombstones and sharing ACLs.
+8. OS File Provider/Cloud Files adapters and mobile clients.
+9. Threat model, independent security review, load testing and production operations.
 
-The UI must continue to work as a local drive when any later remote service is unreachable.
+A failed or unreachable remote service must never prevent users from opening files already materialized locally.

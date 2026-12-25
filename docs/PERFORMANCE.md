@@ -1,68 +1,87 @@
 # Performance engineering
 
-## Performance contract
+## Performance policy
 
-Cloud optimizes for stable latency, bounded memory and predictable throughput rather than a single synthetic maximum.
+Cloud optimizes for low idle activity, stable interaction latency and bounded memory. A single high throughput number is not enough to establish that a desktop drive feels fast.
 
-No claim that Cloud is faster than iCloud, Windows Explorer or another file manager is made until equivalent workloads are measured on equivalent hardware.
+All values below are proposed release budgets, not measured results. The current 0.1.4 branch must pass the test matrix before a result is published.
 
-## Current choices
+## Proposed desktop budgets
 
-| Choice | Rationale | Trade-off |
-|---|---|---|
-| Tokio asynchronous file operations | Keeps disk work away from immediate UI updates | Async task overhead must be bounded |
-| SQLite WAL | Allows readers while writes are appended to the WAL | Requires checkpoint policy and disk-space monitoring |
-| Indexed parent/name lookup | Fast folder views and name search without reading file bodies | Full-text and locale-aware search may need a dedicated index later |
-| 2,000-entry catalog snapshots | Bounds metadata allocations and UI layout work | Huge folders need paging/virtualization |
-| Blocking worker for scans/SQLite | Avoids blocking the Iced update loop | Worker scheduling and cancellation must be measured |
-| 1 MiB checksum buffer | Keeps whole-file hashing memory constant | May not be optimal for every storage device |
-| 8 MiB initial transfer chunk | Tuning baseline for future remote transfers | Needs measurement across networks |
-| Bounded MPSC queue | Backpressure protects memory | Producers wait when workers are saturated |
-| Streaming import | Avoids loading complete files into memory | Throughput depends on storage and copy buffer |
-| BLAKE3 | Fast integrity digest with streaming API | Digest is not encryption |
-| Thin LTO | Release optimization without maximum link-time cost | Longer release builds |
+| Metric | Proposed budget | Measurement |
+|---|---:|---|
+| Idle CPU after warm up | Median below 0.5%; p95 below 1% | Five minute sample with no filesystem changes |
+| Idle memory | Below 180 MiB RSS target | Fresh launch after indexing settles |
+| UI frame pacing | p95 frame interval at or below 16.7 ms | 60 Hz display, scroll and selection workload |
+| Search responsiveness | p95 below 50 ms | 100,000 indexed entries on reference NVMe |
+| Watcher update visibility | p95 below 300 ms | Local create, rename and save event |
+| Chunk memory | At most one configured FastCDC chunk buffer | Stream 10 GiB test input |
+| Retry queue | Bounded memory under prolonged server outage | Simulated unavailable server |
 
-## Catalog behavior
+Budgets are goals for a named reference machine, not universal guarantees. A screenshot or a 60 fps video file proves recording cadence, not that the app rendered every frame at 60 fps. Frame pacing must be measured independently.
 
-The catalog stores names, paths, timestamps, sizes, flags and stable IDs only. It never stores file contents. Startup reconciliation walks the vault and commits a new metadata generation in one SQLite transaction. Navigation, search, Favorites and Recents query the metadata database without re-reading file bodies.
+## Reference hardware
 
-A full scan is intentionally performed at startup and after file mutations or explicit refresh. Filesystem watcher-based incremental reconciliation is not included yet, so scan latency on very large vaults must be measured before promising instant background indexing.
+A reference baseline should include a recent mobile CPU with integrated graphics, 16 to 32 GiB RAM and an NVMe SSD. No discrete GPU should be required for file browsing, metadata work, hashing, encryption or previews.
 
-## Benchmark protocol
+Record the exact CPU, RAM configuration, storage, operating system, graphics backend, power mode and display refresh rate with every run. Also run an entry level machine and a large vault workload.
 
-Run benchmarks on a named machine and record CPU model, core count, RAM, operating system, filesystem, drive model, file-set distribution, cache state, concurrency, chunk size, read/write throughput, scan duration, query p50/p95 latency, peak RSS, compiler version, build profile and lockfile hash.
+## Current resource limits
 
-Do not compare a warm page-cache read against a cold physical read. Do not publish a single throughput number without the dataset and environment.
+| Area | Bound | Purpose |
+|---|---:|---|
+| Watcher queue | 512 messages in desktop subscription | Prevent unbounded event backlog |
+| Debounce | 250 ms | Coalesce bursty saves |
+| Watcher batch | 2,048 changes | Fall back to reconciliation for large bursts |
+| Catalog result snapshot | 2,000 rows | Limit UI snapshot size |
+| Indexed entries | 1,000,000 | Fail safely instead of unbounded catalog growth |
+| AEAD plaintext chunk | 8 MiB | Bound crypto memory |
+| FastCDC minimum | 256 KiB | Default lower chunk boundary |
+| FastCDC average | 1 MiB | Default average target |
+| FastCDC maximum | 4 MiB | Bound chunk buffer |
+| Thumbnail source | 32 MiB | Reject oversized image input |
+| Thumbnail source dimensions | 4,096 px maximum side; 16 million pixels | Limit decoder work |
+| Thumbnail target | 512 px | Keep local derivatives compact |
+| Thumbnail cache | 256 MiB | Bound disk use |
+| Scheduler batch | 1,000 journal entries | Bound dispatch work |
+| Retry budget | 12 attempts, capped at 15 minutes | Avoid a hot retry loop |
+
+## Idle behavior
+
+- Use event driven monitoring during normal operation.
+- Do not keep a polling loop active while the app is idle.
+- Use a jittered reconciliation schedule and a full reconciliation after watcher restart, sleep/wake or overflow.
+- Reconcile only metadata first. Rehash file content only when size, timestamps or a stronger file identity indicate a change.
+- Pause non urgent thumbnails and deep hashing on battery saver or low power mode.
+- Apply back pressure rather than accumulating work in memory.
+- Do not wake the network stack when there are no due operations.
+
+Syncthing's documentation is a useful reminder that periodic scans remain necessary even when a watcher is enabled. Cloud should tune the interval with large library tests rather than disable correctness checks.
 
 ## Required benchmark groups
 
-1. Small-file enumeration (1k / 10k / 100k entries).
-2. Full catalog scan (1k / 10k / 100k entries).
-3. Search query latency with different vault sizes.
-4. Directory rendering (100 / 1k / 2k visible items).
-5. Sequential streamed import and read (1 GiB / 10 GiB test data).
-6. Concurrent independent streams (1 / 2 / 4 / 8 workers).
-7. Hash throughput for BLAKE3 versus baseline.
-8. Memory stability under long-running transfers.
-9. UI frame pacing during indexing and background transfer.
+1. Cold start, warm start and idle CPU/RSS.
+2. Full scan and reconciliation at 1,000, 10,000, 100,000 and 1,000,000 files.
+3. Search p50/p95 at each catalog size.
+4. Watcher update delay and event burst coalescing.
+5. Journal append, claim, retry recovery and queue back pressure.
+6. FastCDC throughput and chunk size distribution across text, source code, archives, photos and video.
+7. Reupload ratio after edits near the start, middle and end of large files.
+8. BLAKE3 hashing and XChaCha20 Poly1305 throughput with bounded concurrency.
+9. Thumbnail decode, cache hit ratio and peak RSS.
+10. UI frame pacing while loading, searching, scrolling and changing sections.
+11. Long running tests during sleep/wake cycles and simulated network outages.
 
-## Memory budget
+## Benchmark hygiene
 
-The transfer engine should use a bounded number of chunk buffers. A useful upper-bound estimate is:
+- Use identical input datasets and storage conditions.
+- Separate cold and warm cache results.
+- Report median, p95, p99, peak RSS and CPU time.
+- Report total and changed bytes for sync reuse.
+- Record the compiler, dependency lockfile hash and release flags.
+- Never compare the app's local scan against another product's remote upload test.
+- Keep raw JSONL output and the machine profile beside the summarized report.
 
-`in_flight_chunks × chunk_size + hash_buffers + metadata_cache + runtime_overhead`
+## Release gate
 
-For example, four 8 MiB chunks reserve roughly 32 MiB before the rest of the process. Concurrency must be configured, not inferred from file count.
-
-The catalog caps result snapshots at 2,000 rows and configures a modest SQLite page cache. The vault file contents are not loaded to paint a list row. A cap is a safety bound, not a substitute for virtualized rendering when very large folders become a supported workload.
-
-## Tooling
-
-- Capture raw JSON Lines benchmark records.
-- Run `python tools/benchmark_report.py results.jsonl` to produce a summary.
-- Keep raw results with the commit SHA and machine notes.
-- Profile before changing algorithms; optimize measured bottlenecks, not aesthetics.
-
-## Release gates
-
-A release that changes catalog or storage code should include scan duration, query latency, import throughput and peak memory measurements. Regressions must be investigated rather than hidden by changing the benchmark workload.
+A release that changes storage, the journal, cryptography, chunking or preview decoding must pass formatting, Clippy, unit tests and integration tests. Performance changes must include before and after results; no benchmark number is inferred from queue sizes or design limits.

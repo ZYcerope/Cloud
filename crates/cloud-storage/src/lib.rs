@@ -85,10 +85,7 @@ impl LocalVault {
         Ok(canonical)
     }
 
-    async fn checked_directory(
-        &self,
-        relative: impl AsRef<Path>,
-    ) -> Result<PathBuf, StorageError> {
+    async fn checked_directory(&self, relative: impl AsRef<Path>) -> Result<PathBuf, StorageError> {
         let relative = relative.as_ref();
         let candidate = if relative.as_os_str().is_empty() {
             self.root.clone()
@@ -169,10 +166,7 @@ impl LocalVault {
     }
 
     /// Creates a single directory inside an existing vault directory.
-    pub async fn create_directory(
-        &self,
-        relative: impl AsRef<Path>,
-    ) -> Result<(), StorageError> {
+    pub async fn create_directory(&self, relative: impl AsRef<Path>) -> Result<(), StorageError> {
         let destination = self.resolve_relative(relative)?;
         let parent = self.checked_parent(&destination).await?;
         let name = destination.file_name().ok_or(StorageError::UnsafePath)?;
@@ -248,8 +242,13 @@ impl LocalVault {
         }
 
         let mut input = fs::File::open(source).await?;
-        self.write_stream(destination.strip_prefix(&self.root).map_err(|_| StorageError::OutsideVault)?, &mut input)
-            .await
+        self.write_stream(
+            destination
+                .strip_prefix(&self.root)
+                .map_err(|_| StorageError::OutsideVault)?,
+            &mut input,
+        )
+        .await
     }
 
     /// Stream into a bounded Tokio buffer and rename the completed file into place.
@@ -378,8 +377,14 @@ mod tests {
         let vault = LocalVault::open(directory.path())
             .await
             .expect("vault opens");
-        vault.create_directory("Zulu").await.expect("folder created");
-        vault.write_atomic("alpha.txt", b"x").await.expect("file created");
+        vault
+            .create_directory("Zulu")
+            .await
+            .expect("folder created");
+        vault
+            .write_atomic("alpha.txt", b"x")
+            .await
+            .expect("file created");
 
         let listing = vault.list_directory("").await.expect("listing succeeds");
         assert_eq!(listing.entries.len(), 2);
@@ -393,10 +398,23 @@ mod tests {
         let vault = LocalVault::open(directory.path())
             .await
             .expect("vault opens");
-        vault.create_directory("Drafts").await.expect("folder created");
-        vault.rename("Drafts", "Archive").await.expect("folder renamed");
+        vault
+            .create_directory("Drafts")
+            .await
+            .expect("folder created");
+        vault
+            .rename("Drafts", "Archive")
+            .await
+            .expect("folder renamed");
         vault.remove("Archive").await.expect("empty folder removed");
-        assert!(vault.list_directory("").await.expect("listing succeeds").entries.is_empty());
+        assert!(
+            vault
+                .list_directory("")
+                .await
+                .expect("listing succeeds")
+                .entries
+                .is_empty()
+        );
     }
 
     #[tokio::test]
@@ -404,13 +422,26 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let source_dir = tempfile::tempdir().expect("source directory");
         let source = source_dir.path().join("source.txt");
-        tokio::fs::write(&source, b"new").await.expect("source written");
-        let vault = LocalVault::open(directory.path()).await.expect("vault opens");
-        vault.write_atomic("existing.txt", b"old").await.expect("target created");
+        tokio::fs::write(&source, b"new")
+            .await
+            .expect("source written");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        vault
+            .write_atomic("existing.txt", b"old")
+            .await
+            .expect("target created");
 
-        let error = vault.import_file(source, "existing.txt").await.expect_err("overwrite is blocked");
+        let error = vault
+            .import_file(source, "existing.txt")
+            .await
+            .expect_err("overwrite is blocked");
         assert!(matches!(error, StorageError::AlreadyExists));
-        assert_eq!(vault.read("existing.txt").await.expect("old file remains"), b"old");
+        assert_eq!(
+            vault.read("existing.txt").await.expect("old file remains"),
+            b"old"
+        );
     }
 
     #[tokio::test]

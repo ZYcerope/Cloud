@@ -1,57 +1,66 @@
 # Changelog
 
-## [0.3.0] - 2026-12-25
+## [0.1.4] - Unreleased
 
 ### Added
-- Added a persistent SQLite metadata catalog using WAL journaling and explicit schema versioning.
-- Added transactional filesystem reconciliation that skips symlinks and retains the last complete metadata snapshot if a scan fails.
-- Added indexed global file-name search, persistent Favorites and recently selected files.
-- Added a 2,000-entry catalog result cap and storage usage statistics.
-- Moved catalog scans and database work to a blocking worker so large scans do not block the desktop update loop.
-- Preserved metadata IDs, Favorites and Recents when an item or folder path is renamed.
-- Added catalog tests for search, persistence, reconciliation, path rename and result limits.
+- Added an original color icon family for the app mark, folders, documents, PDF, image, video, audio, archives, source code, spreadsheets and presentations.
+- Added icon mapping tests for common file extensions and safe unknown-file fallback.
+- Added a bounded streaming FastCDC 2020 chunking API with per chunk BLAKE3 descriptors.
+- Added deterministic chunk boundary, contiguous offset, digest and invalid configuration tests.
+- Added an explicit target architecture for accounts, devices, storage spaces, immutable revisions, encrypted object storage and sharing.
+- Added a reproducible desktop demo capture workflow that records the actual application at 60 frames per second.
+- Added measurable performance budgets and a documented reference workload.
 
-### Changed
-- Reworked the desktop library navigation to include All Files, Recents and Favorites.
-- Updated the sidebar storage summary and application status to describe local availability accurately.
-- Updated the project architecture, performance contract, security notes and roadmap.
+### Improved
+- Added a bounded Tokio background runtime for blocking catalog and file operations launched from the Iced UI executor; watcher retry delay now uses a runtime-independent future timer.
+- Routed vault file operations through the bounded Tokio runtime to prevent missing-reactor crashes in the desktop application.
+- Updated the white sidebar with a colorful cloud mark and subtle category colors for navigation.
+- Aligned workspace package versions to 0.1.4.
+- Corrected the desktop version label to use the package version.
+- Verified thumbnail cache keys against source bytes before reusing a cached preview.
+- Kept filesystem monitoring event driven and retained full reconciliation as the correctness fallback.
+- Documented the distinction between working local features, library primitives and planned hosted features.
+
+### Not yet included
+- Production account registration, provider discovery, token exchange, identity token verification or device enrolment.
+- Remote metadata endpoints, PostgreSQL persistence, S3 object storage or a remote transfer worker.
+- Complete end to end key distribution, recovery and rotation.
+- Cross device synchronization, conflict resolution UI, file shares, remote version history and restore.
+- macOS File Provider, Windows Cloud Files, Linux virtual filesystem and mobile clients.
+- Signed installers, production service operations and automatic updates.
+
+## [0.1.3] - 2026-12-25
+
+### Added
+- Added a recursive cross platform filesystem watcher with a bounded event channel.
+- Added event debounce/coalescing and explicit reconciliation requests on queue overflow or ambiguous rename events.
+- Added SQLite durable change journal rows with stable operation IDs, retry state and in flight crash recovery.
+- Added atomic catalog plus journal operations for watcher upsert, removal and rename.
+- Added a bounded journal dispatch scheduler with exponential retry backoff and per operation jitter.
+- Added XChaCha20 Poly1305 authenticated file/chunk encryption primitives and key wrapping.
+- Added OIDC PKCE state helpers and an operating system credential store adapter.
+- Added bounded local WebP thumbnail generation and cache storage.
+- Added protocol models for accounts, devices, immutable manifests, revisions, cursors and share links.
+- Added Lucide SVG icons and upstream license notices.
 
 ### Limitations
-- Filesystem watcher-driven incremental indexing is not implemented; reconciliation is scan-based.
-- The standalone server remains diagnostics-only.
-- Remote accounts, multi-device synchronization, object storage, sharing and end-to-end encryption are not implemented.
-- No signed installer or production auto-updater is available.
+- The remote account service, token exchange, remote transfer worker, object storage, complete end to end key lifecycle, shares, version history and native cloud placeholders are not implemented.
+
+## [0.3.0] - 2026-12-25
+
+- Earlier internal local library milestone.
 
 ## [0.2.0] - 2026-12-25
 
-### Added
-- Replaced the hard-coded preview file list with a real local-vault browser.
-- Added bounded directory enumeration and native multi-file import using streaming writes.
-- Added folder creation, rename, safe deletion, current-folder search and file details.
-- Added cross-platform per-user vault directory defaults.
+- Added local vault browsing, streaming imports, folder creation, rename and safe deletion.
 
 ## [0.1.2] - 2026-12-25
 
-### Updated
-- Pinned direct Rust dependencies to their latest verified stable releases.
-- Updated Go and Python toolchains to Go 1.27.5 and Python 3.15.3.
-- Updated GitHub Actions to current major releases.
-- Added weekly Dependabot updates for Cargo, Go modules and GitHub Actions.
-
-### Fixed
-- Migrated desktop boot and spacing widgets to the Iced 0.14 API.
-- Removed unused workspace package metadata that produced Cargo warnings.
+- Pinned direct Rust dependencies and updated Go, Python and GitHub Actions toolchains.
 
 ## [0.1.1] - 2026-12-25
 
-### Added
-- Initial Rust workspace and cross-platform desktop UI shell using Iced 0.14.
-- Streaming BLAKE3 checksum and fixed-size chunk digest primitives.
-- Local vault with relative-path validation and temporary-file writes.
-- Bounded sync command channel with explicit backpressure.
-- Axum health and service-status endpoints.
-- CI, release-build and manual package-publishing workflows.
-- Architecture, performance, API, security and release documentation.
+- Initial Rust workspace, desktop shell, streaming checksum, local vault primitives, bounded queue and diagnostics service.
 
 ## [0.1.0] - 2026-12-24
 

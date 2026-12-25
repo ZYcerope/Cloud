@@ -1,99 +1,140 @@
 # Architecture
 
-## Goals
+## Architecture goals
 
-1. Keep UI, domain logic, persistence, local storage and network protocols independently testable.
-2. Keep file contents on disk and use metadata-only database queries for navigation.
-3. Process large files as streams and apply bounded concurrency.
-4. Make data integrity, cancellation and recovery explicit.
-5. Keep provider-specific behavior behind adapters.
-6. Avoid a mandatory JavaScript runtime in the desktop application.
+Cloud is designed as a local first file system client with a secure remote service boundary. The design prioritizes correctness, bounded resource use, portability and a small operational footprint.
 
-## Runtime layers
+1. Keep UI, domain logic, persistence, local storage, cryptography and network protocols independently testable.
+2. Never place file bodies or secret keys in the metadata database.
+3. Process files as bounded streams. Do not allocate a complete large file just to hash, encrypt or upload it.
+4. Persist local mutations before dispatching them to workers.
+5. Treat filesystem events as hints. Reconcile after sleep, overflow, watcher restart and on a periodic schedule.
+6. Use immutable revisions and idempotent operations so retrying cannot silently corrupt or overwrite another version.
+7. Separate authentication, device identity, authorization and content decryption.
+8. Start with a modular monolith. Split services only when reliability, security isolation or measured load justify the operational cost.
+
+## Competitor lessons
+
+### OpenCloud
+
+OpenCloud models storage as spaces and registries. Personal files, team drives and incoming shares can all be expressed as spaces with their own owners, permissions, quotas and types. Cloud adopts the space model because it makes user and team libraries explicit. It does not copy OpenCloud's complete distributed service topology at this stage.
+
+Reference: [OpenCloud architecture and concepts](https://doc.owncloud.com/ocis/latest/architecture/architecture.html).
+
+### Syncthing
+
+Syncthing compares block hashes, verifies downloaded blocks before accepting them and combines filesystem notifications with periodic full scans. Cloud follows the same correctness rule: a watcher improves latency, but it is not the authoritative record of filesystem state.
+
+Reference: [Syncthing synchronization model](https://docs.syncthing.net/users/syncing.html).
+
+### Seafile
+
+Seafile's block level synchronization demonstrates why a small edit should not require uploading the entire file. Cloud uses FastCDC 2020 as its planned content defined chunking strategy. Chunk size parameters remain benchmark controlled rather than permanent product constants.
+
+Reference: [Seafile block level synchronization](https://manual.seafile.com/).
+
+## Client architecture
 
 ```mermaid
 flowchart TB
-  subgraph Desktop
-    VIEW["Iced view layer"]
-    STATE["Application state"]
-    CATALOG["cloud-catalog"]
-    SQLITE["SQLite WAL"]
-    VIEW --> STATE --> CATALOG --> SQLITE
-    STATE --> VAULT["cloud-storage"]
-    VAULT --> FS["Local filesystem"]
-    STATE --> QUEUE["cloud-sync"]
-  end
-  subgraph Shared Rust crates
-    CORE["cloud-core · BLAKE3 / chunks"]
-    WIRE["cloud-protocol"]
-  end
-  subgraph Future service boundary
-    HTTP["Axum HTTP boundary"]
-    AUTH["Authentication"]
-    META["Remote metadata + revision log"]
-    BLOB["Object storage adapter"]
-    HTTP --> AUTH --> META --> BLOB
-  end
-  STATE --> CORE
-  QUEUE -. "future transport" .-> WIRE
-  WIRE -. "future API" .-> HTTP
+    VIEW[Native desktop UI]
+    FS[Filesystem adapter]
+    WATCH[Event watcher]
+    SCAN[Full reconciliation]
+    CATALOG[SQLite catalog]
+    JOURNAL[Durable operation journal]
+    CDC[Streaming FastCDC]
+    HASH[BLAKE3 chunk digest]
+    CRYPTO[Authenticated encryption]
+    QUEUE[Bounded transfer queue]
+    VIEW --> CATALOG
+    FS --> WATCH --> CATALOG
+    SCAN --> CATALOG
+    CATALOG --> JOURNAL --> CDC --> HASH --> CRYPTO --> QUEUE
 ```
 
-## Local catalog
+### Filesystem changes
 
-The `cloud-catalog` crate stores metadata, not file bytes. SQLite uses WAL journaling, a bounded cache, indexed parent/name lookup, recent timestamps and a favorites flag.
+A native watcher reports possible changes. The event stream is bounded and coalesced. On overflow, ambiguous renames or watcher failure, the client records a reconciliation request and scans the vault. A low activity schedule should run a jittered reconciliation even while the watcher is healthy; the interval can be tuned per folder.
 
-The catalog currently performs a complete filesystem reconciliation on startup and after explicit refresh or file mutations. A scan uses a generation token inside one transaction:
+### Local catalog and journal
 
-1. Walk the vault without following symbolic links.
-2. Upsert paths and metadata while retaining existing row IDs, favorites and recent timestamps for unchanged paths.
-3. Remove rows that were not seen in the completed scan.
-4. Commit the snapshot atomically.
+SQLite WAL stores names, relative paths, timestamps, sizes, content digests, favorites, recents and synchronization metadata. The journal stores operation IDs, monotonically increasing sequence values, operation types, revision references and retry state. File bodies, bearer tokens and encryption keys are never stored in the catalog.
 
-If traversal fails, the transaction rolls back and the previous complete catalog remains visible. UI-triggered scans and SQLite work run in a blocking worker, not inside the immediate Iced update handler.
+A local filesystem mutation and its journal entry must be committed atomically wherever possible. On restart, in flight operations are returned to a retryable state. The in memory queue is only a scheduling layer; SQLite remains the durable source of truth.
 
-A rename updates the path prefix in the same metadata catalog so directory descendants keep their IDs, favorite flags and recent timestamps. The catalog can be rebuilt from the vault, but rebuilding metadata is not a destructive file operation.
+### Chunk pipeline
 
-## Local storage and imports
+FastCDC 2020 finds stable content defined chunk boundaries from a streaming reader. Each yielded chunk is hashed with BLAKE3 and passed to the caller one at a time. The callback can encrypt and transfer the chunk without collecting every chunk body in memory. Current default parameters are 256 KiB minimum, 1 MiB average and 4 MiB maximum. These values must be adjusted only after testing real file distributions and CPU/memory cost.
 
-The local vault owns filesystem paths. Imports use bounded streaming copy through a temporary sibling and install the destination only after writing completes. Existing destinations are rejected instead of silently overwritten. Directory enumeration skips symlinks and limits a snapshot to 2,000 entries. Empty directories can be removed, while non-empty directories are deliberately preserved.
+The chunker's rolling fingerprint is not a cryptographic digest. BLAKE3 is calculated independently for integrity and content identity. Authenticated encryption is another independent layer.
 
-## Future sync data path
+## Remote service target
 
-### Upload
+```mermaid
+flowchart TB
+    CLIENT[Desktop clients]
+    EDGE[HTTPS API]
+    AUTH[Account and device identity]
+    SPACE[Space membership and access]
+    META[PostgreSQL metadata]
+    OUTBOX[Transactional outbox]
+    OBJECTS[S3 compatible ciphertext storage]
+    CLIENT --> EDGE
+    EDGE --> AUTH
+    EDGE --> SPACE
+    EDGE --> META
+    META --> OUTBOX
+    EDGE --> OBJECTS
+```
 
-1. Reconcile local filesystem events into durable metadata and a change journal.
-2. Open the source as a bounded asynchronous stream.
-3. Divide the stream into chunks and compute BLAKE3 digests.
-4. Request or resume an upload session and obtain missing chunk ranges.
-5. Send chunks with a bounded in-flight window.
-6. Verify the assembled object hash before committing a new immutable revision.
+The first hosted service should be one Rust process with modular domains and independent worker pools. PostgreSQL provides transactions and durable metadata. An S3 compatible store contains immutable encrypted objects. A Rust object storage abstraction can support local development and alternate object providers.
 
-### Download
+Do not add a distributed message broker, Redis cache or multiple network services by default. Use a transactional outbox and a bounded worker first. Add a broker only after metrics demonstrate that multiple independent consumers or cross region fan out require it.
 
-1. Resolve the remote item ID to immutable metadata.
-2. Download missing chunks into temporary files.
-3. Verify chunk and full-object digests.
-4. Flush the completed temporary file.
-5. Rename it into the vault only after verification.
+## Accounts, devices and spaces
 
-These remote steps are future architecture, not implemented 0.3.0 behavior.
+- An account is the root identity and billing boundary.
+- A device is a separately enrolled and revocable client instance.
+- A space is a personal, team or shared collection with its own quota and permissions.
+- Membership grants scoped read, write, share and administration capabilities.
+- Sign in proves account access. It does not prove possession of decryption keys.
 
-## Concurrency policy
+Device enrollment should use an authenticated one time approval flow. A new device creates its own signing and key agreement identities. Existing trusted devices or an explicitly designed recovery key authorize the new device's key envelope. Revocation blocks future API access and prevents new envelopes from being issued to the revoked device.
 
-- No unbounded task spawning for file transfers or scans.
-- Directory snapshots have a fixed upper bound.
-- Disk scanning and SQLite access run on a blocking worker.
-- Queue capacity and in-flight chunk count are explicit configuration.
-- Every future transfer must support cancellation and retry boundaries.
-- CPU-heavy hashing must be measured before introducing extra worker pools.
+## Encryption and privacy target
 
-## Current limitations
+Each immutable file revision has a random data encryption key. The key encrypts chunks with XChaCha20 Poly1305 and authenticates the account, space, item, revision and chunk index as associated data. The data key is wrapped for each authorized device. Rotation creates new envelopes and does not rewrite every ciphertext chunk unless policy requires it.
 
-- The desktop is a usable local drive, not yet a hosted cloud service.
-- Filesystem reconciliation is scan-based, not watcher-driven incremental indexing.
-- File content previews, thumbnails and virtualized large-directory rendering are not implemented.
-- The server is still a health/status shell; authentication, remote metadata, object storage and remote transfer routes are absent.
-- SQLite metadata is local and is not encrypted by the application.
+A complete implementation needs:
+- authenticated device identity and signed enrollment;
+- device key backup and recovery with a user controlled recovery method;
+- rotation and revocation semantics;
+- encrypted manifests and privacy conscious paths/metadata;
+- replay protection, nonce uniqueness and key erasure rules;
+- an independent cryptographic review and recovery drills.
 
-Architecture diagrams describe both implemented components and explicitly marked future boundaries.
+The current crypto crate supplies building blocks only. It is not yet a complete end to end encryption product. OIDC tokens and content keys remain separate.
+
+## Revisions and conflict handling
+
+A revision is immutable and points to a verified manifest. An upload is idempotent and resumable. A revision becomes current only after every chunk has been stored and hash verified and the metadata transaction succeeds. A concurrent edit creates a conflict branch or preserved copy, never a silent overwrite.
+
+## Sharing
+
+Share links must have explicit scopes, optional expiry, revocation and bounded downloads. Store a hash of the link token. If the shared content remains end to end encrypted, the decryption capability must not be sent to the service as ordinary API metadata. Shared device membership and link access must be represented in the key envelope model.
+
+## Native cloud files
+
+A real cloud drive requires operating system integration:
+- macOS: File Provider extension.
+- Windows: Cloud Files API.
+- Linux: a supported GVfs or FUSE integration.
+
+A filesystem watcher alone cannot create Finder or Explorer placeholders, fetch-on-open behavior or offline pinning. Those features are release gates for an iCloud replacement claim.
+
+## Current implementation boundary
+
+The 0.1.4 branch currently provides a native local desktop application, SQLite catalog and journal, filesystem watcher, retry scheduler, crypto primitives, auth helpers, preview generation and protocol models. FastCDC streaming is being added to the shared core crate.
+
+The hosted identity service, PostgreSQL metadata API, remote storage adapter, transfer worker, complete E2EE lifecycle, shares, versions and native placeholders are target architecture, not completed features.

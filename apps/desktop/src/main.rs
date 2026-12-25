@@ -1,26 +1,74 @@
 use std::{
     env,
+    future::Future,
     path::{Component, Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    pin::Pin,
+    sync::{Arc, OnceLock},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use cloud_catalog::{
-    default_catalog_path, unix_time_ms, Catalog, CatalogEntry, CatalogListing, CatalogStats,
-    CatalogView, MAX_LIST_ENTRIES,
+    Catalog, CatalogEntry, CatalogListing, CatalogStats, CatalogView, JournalOperation,
+    MAX_LIST_ENTRIES, default_catalog_path, unix_time_ms,
 };
 use cloud_storage::LocalVault;
+use cloud_watcher::{ChangeBatch, FsChange, VaultWatcher, WatchReceiver};
 use iced::{
-    Alignment, Color, Element, Length, Task, Theme,
+    Alignment, Color, Element, Length, Subscription, Task, Theme,
     border::Border,
     widget::{Space, button, column, container, row, rule, scrollable, text, text_input},
 };
 use rfd::AsyncFileDialog;
 
+static BACKGROUND_RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+
+fn background_runtime() -> &'static tokio::runtime::Runtime {
+    BACKGROUND_RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .max_blocking_threads(4)
+            .thread_name("cloud-background")
+            .enable_all()
+            .build()
+            .expect("Cloud background runtime")
+    })
+}
+
+fn spawn_blocking<F, R>(operation: F) -> tokio::task::JoinHandle<R>
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    background_runtime().spawn_blocking(operation)
+}
+
+fn perform_on_background<F, T>(future: F, mapper: fn(Result<T, String>) -> Message) -> Task<Message>
+where
+    F: Future<Output = Result<T, String>> + Send + 'static,
+    T: Send + 'static,
+{
+    let (sender, receiver) = iced::futures::channel::oneshot::channel();
+    background_runtime().spawn(async move {
+        let _ = sender.send(future.await);
+    });
+    Task::perform(
+        async move {
+            receiver
+                .await
+                .unwrap_or_else(|_| Err(String::from("Background service stopped unexpectedly.")))
+        },
+        mapper,
+    )
+}
+
 fn main() -> iced::Result {
+    background_runtime();
     iced::application(App::boot, App::update, App::view)
-        .title(|_| String::from("Cloud"))
+        .title(|_: &App| String::from("Cloud"))
         .window_size((1360.0, 860.0))
-        .theme(|_| Theme::Light)
+        .theme(|_: &App| Theme::Light)
+        .subscription(App::subscription)
+        .default_font(iced::Font::with_name("Inter"))
         .run()
 }
 
@@ -73,6 +121,8 @@ enum Message {
     CancelDelete,
     OperationFinished(Result<String, String>),
     RecentRecorded,
+    WatcherBatch(ChangeBatch),
+    WatcherFailed(String),
 }
 
 #[derive(Debug, Clone)]
@@ -99,13 +149,23 @@ struct App {
 }
 
 impl App {
+    fn subscription(&self) -> Subscription<Message> {
+        Subscription::run_with(
+            Arc::<Path>::from(self.vault_root.as_path()),
+            watch_vault_stream,
+        )
+    }
+
     fn boot() -> (Self, Task<Message>) {
         let vault_root = default_vault_root();
         let (catalog, initial_status) = match Catalog::open(default_catalog_path()) {
             Ok(catalog) => (Some(catalog), String::from("Preparing your local drive…")),
             Err(error) => {
                 eprintln!("Cloud catalog initialization failed: {error}");
-                (None, format!("Could not open local metadata catalog: {error}"))
+                (
+                    None,
+                    format!("Could not open local metadata catalog: {error}"),
+                )
             }
         };
         let initially_loading = catalog.is_some();
@@ -168,7 +228,11 @@ impl App {
                             ),
                         };
                         if self.selected.as_ref().is_some_and(|selected| {
-                            !self.listing.entries.iter().any(|entry| &entry.relative_path == selected)
+                            !self
+                                .listing
+                                .entries
+                                .iter()
+                                .any(|entry| &entry.relative_path == selected)
                         }) {
                             self.selected = None;
                         }
@@ -199,28 +263,88 @@ impl App {
             }
             Message::SelectEntry(path) => {
                 self.selected = Some(path.clone());
-                if let Some(entry) = self.listing.entries.iter().find(|entry| entry.relative_path == path) {
+                if let Some(entry) = self
+                    .listing
+                    .entries
+                    .iter()
+                    .find(|entry| entry.relative_path == path)
+                {
                     self.rename_name = entry.name.clone();
-                    if !entry.is_directory {
-                        if let Some(catalog) = self.catalog.clone() {
-                            return Task::perform(
-                                async move {
-                                    tokio::task::spawn_blocking(move || {
-                                        catalog
-                                            .record_recent(&path, unix_time_ms())
-                                            .map_err(|error| error.to_string())
-                                    })
-                                    .await
-                                    .map_err(|error| error.to_string())?
-                                },
-                                |_| Message::RecentRecorded,
-                            );
-                        }
+                    if !entry.is_directory
+                        && let Some(catalog) = self.catalog.clone()
+                    {
+                        return Task::perform(
+                            async move {
+                                spawn_blocking(move || {
+                                    catalog
+                                        .record_recent(&path, unix_time_ms())
+                                        .map_err(|error| error.to_string())
+                                })
+                                .await
+                                .map_err(|error| error.to_string())?
+                            },
+                            |_| Message::RecentRecorded,
+                        );
                     }
                 }
                 Task::none()
             }
             Message::RecentRecorded => Task::none(),
+            Message::WatcherFailed(error) => {
+                self.status = format!("Filesystem watcher reconnecting: {error}");
+                Task::none()
+            }
+            Message::WatcherBatch(batch) => {
+                let Some(catalog) = self.catalog.clone() else {
+                    self.status = String::from(
+                        "Filesystem watcher is active, but the catalog is unavailable.",
+                    );
+                    return Task::none();
+                };
+                let root = self.vault_root.clone();
+                let directory = self.current_dir.clone();
+                let search = self.search.clone();
+                let section = self.section;
+                self.loading = true;
+                Task::perform(
+                    async move {
+                        spawn_blocking(move || {
+                            let now = unix_time_ms();
+                            for change in batch.changes {
+                                match change {
+                                    FsChange::Upsert { path } => {
+                                        catalog
+                                            .record_upsert(&root, &path, now)
+                                            .map_err(|error| error.to_string())?;
+                                    }
+                                    FsChange::Remove { path } => {
+                                        catalog
+                                            .record_remove(&path, now)
+                                            .map_err(|error| error.to_string())?;
+                                    }
+                                    FsChange::Rename { from, to } => {
+                                        catalog
+                                            .rename_prefix(&from, &to)
+                                            .map_err(|error| error.to_string())?;
+                                    }
+                                }
+                            }
+                            if batch.rescan_required {
+                                catalog
+                                    .append_change(JournalOperation::Rescan, None, None, now)
+                                    .map_err(|error| error.to_string())?;
+                                catalog
+                                    .scan_root(&root)
+                                    .map_err(|error| error.to_string())?;
+                            }
+                            load_catalog_sync(&catalog, &root, &directory, &search, section, false)
+                        })
+                        .await
+                        .map_err(|error| error.to_string())?
+                    },
+                    Message::FilesLoaded,
+                )
+            }
             Message::ToggleFavorite(path, starred) => {
                 let Some(catalog) = self.catalog.clone() else {
                     self.status = String::from("The local metadata catalog is unavailable.");
@@ -233,18 +357,11 @@ impl App {
                 let section = self.section;
                 Task::perform(
                     async move {
-                        tokio::task::spawn_blocking(move || {
+                        spawn_blocking(move || {
                             catalog
                                 .set_starred(&path, starred)
                                 .map_err(|error| error.to_string())?;
-                            load_catalog_sync(
-                                &catalog,
-                                &root,
-                                &directory,
-                                &search,
-                                section,
-                                false,
-                            )
+                            load_catalog_sync(&catalog, &root, &directory, &search, section, false)
                         })
                         .await
                         .map_err(|error| error.to_string())?
@@ -305,7 +422,10 @@ impl App {
                 self.loading = true;
                 let root = self.vault_root.clone();
                 let directory = self.current_dir.clone();
-                Task::perform(import_files(root, directory, files), Message::ImportFinished)
+                perform_on_background(
+                    import_files(root, directory, files),
+                    Message::ImportFinished,
+                )
             }
             Message::FilesPicked(_) => Task::none(),
             Message::ImportFinished(result) => {
@@ -333,13 +453,14 @@ impl App {
             Message::CreateFolder => {
                 let name = self.new_folder_name.trim().to_owned();
                 if !valid_item_name(&name) {
-                    self.status = String::from("Enter a valid folder name without path separators.");
+                    self.status =
+                        String::from("Enter a valid folder name without path separators.");
                     return Task::none();
                 }
                 self.loading = true;
                 let root = self.vault_root.clone();
                 let destination = self.current_dir.join(name);
-                Task::perform(
+                perform_on_background(
                     async move {
                         let vault = LocalVault::open(root)
                             .await
@@ -374,7 +495,7 @@ impl App {
                 let old_catalog_path = normalize_path(&source_path);
                 let new_catalog_path = normalize_path(&destination);
                 self.loading = true;
-                Task::perform(
+                perform_on_background(
                     async move {
                         let vault = LocalVault::open(root)
                             .await
@@ -384,7 +505,7 @@ impl App {
                             .await
                             .map_err(|error| error.to_string())?;
                         if let Some(catalog) = catalog {
-                            tokio::task::spawn_blocking(move || {
+                            spawn_blocking(move || {
                                 catalog
                                     .rename_prefix(&old_catalog_path, &new_catalog_path)
                                     .map_err(|error| error.to_string())
@@ -409,14 +530,28 @@ impl App {
                     return Task::none();
                 };
                 let root = self.vault_root.clone();
+                let catalog = self.catalog.clone();
+                let journal_path = normalize_path(Path::new(&path));
                 self.confirm_delete = false;
                 self.loading = true;
-                Task::perform(
+                perform_on_background(
                     async move {
-                        let vault = LocalVault::open(root)
+                        let vault = LocalVault::open(&root)
                             .await
                             .map_err(|error| error.to_string())?;
-                        vault.remove(path).await.map_err(|error| error.to_string())?;
+                        vault
+                            .remove(&path)
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        if let Some(catalog) = catalog {
+                            spawn_blocking(move || {
+                                catalog
+                                    .record_remove(&journal_path, unix_time_ms())
+                                    .map_err(|error| error.to_string())
+                            })
+                            .await
+                            .map_err(|error| error.to_string())??;
+                        }
                         Ok::<_, String>(String::from("Item deleted."))
                     },
                     Message::OperationFinished,
@@ -447,19 +582,31 @@ impl App {
         container(row![sidebar, main].spacing(0))
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(|_| {
-                container::Style::default().background(Color::from_rgb8(247, 248, 250))
-            })
+            .style(|_| container::Style::default().background(Color::from_rgb8(247, 248, 250)))
             .into()
     }
 
     fn sidebar(&self) -> Element<'_, Message> {
-        let nav_button = |label: &'static str, symbol: &'static str, section: Section, active: bool| {
-            button(row![text(symbol).size(16), text(label).size(13)].spacing(12))
+        let nav_button =
+            |label: &'static str, icon_path: &'static str, section: Section, active: bool| {
+                let icon_color = match section {
+                    Section::AllFiles => Color::from_rgb8(70, 139, 244),
+                    Section::Recents => Color::from_rgb8(127, 104, 232),
+                    Section::Favorites => Color::from_rgb8(231, 157, 55),
+                };
+                button(
+                    row![icon(icon_path, 18.0, icon_color), text(label).size(13),]
+                        .align_y(Alignment::Center)
+                        .spacing(12),
+                )
                 .width(Length::Fill)
-                .style(if active { button::secondary } else { button::text })
+                .style(if active {
+                    button::secondary
+                } else {
+                    button::text
+                })
                 .on_press(Message::SectionChanged(section))
-        };
+            };
 
         let storage_card = container(
             column![
@@ -488,13 +635,9 @@ impl App {
         container(
             column![
                 row![
-                    container(text("C").size(18).color(Color::WHITE))
-                        .padding([7, 11])
-                        .style(|_| {
-                            container::Style::default()
-                                .background(Color::from_rgb8(0, 122, 255))
-                                .border(Border::default().rounded(10.0))
-                        }),
+                    container(icon("assets/icons/cloud.svg", 32.0, Color::WHITE))
+                        .padding([1, 1])
+                        .style(|_| container::Style::default()),
                     column![
                         text("Cloud").size(21).color(Color::from_rgb8(25, 30, 38)),
                         text("PERSONAL DRIVE")
@@ -511,19 +654,19 @@ impl App {
                     .color(Color::from_rgb8(133, 140, 150)),
                 nav_button(
                     "All Files",
-                    "▦",
+                    "assets/icons/files.svg",
                     Section::AllFiles,
                     self.section == Section::AllFiles,
                 ),
                 nav_button(
                     "Recents",
-                    "◷",
+                    "assets/icons/clock.svg",
                     Section::Recents,
                     self.section == Section::Recents,
                 ),
                 nav_button(
                     "Favorites",
-                    "☆",
+                    "assets/icons/star.svg",
                     Section::Favorites,
                     self.section == Section::Favorites,
                 ),
@@ -532,10 +675,10 @@ impl App {
                     .size(10)
                     .color(Color::from_rgb8(133, 140, 150)),
                 storage_card,
-                text("Remote sync is not connected.")
+                text("Files are available on this device.")
                     .size(10)
                     .color(Color::from_rgb8(151, 157, 166)),
-                text("Cloud Desktop · 0.3.0")
+                text(format!("Cloud · {}", env!("CARGO_PKG_VERSION")))
                     .size(10)
                     .color(Color::from_rgb8(151, 157, 166)),
             ]
@@ -545,13 +688,11 @@ impl App {
         .width(Length::Fixed(238.0))
         .height(Length::Fill)
         .style(|_| {
-            container::Style::default()
-                .background(Color::WHITE)
-                .border(
-                    Border::default()
-                        .color(Color::from_rgb8(232, 234, 238))
-                        .width(1.0),
-                )
+            container::Style::default().background(Color::WHITE).border(
+                Border::default()
+                    .color(Color::from_rgb8(232, 234, 238))
+                    .width(1.0),
+            )
         })
         .into()
     }
@@ -575,9 +716,7 @@ impl App {
 
         let header = row![
             column![
-                text(title)
-                    .size(28)
-                    .color(Color::from_rgb8(27, 32, 40)),
+                text(title).size(28).color(Color::from_rgb8(27, 32, 40)),
                 text(subtitle)
                     .size(12)
                     .color(Color::from_rgb8(130, 137, 147)),
@@ -587,9 +726,16 @@ impl App {
             text_input("Search your drive", &self.search)
                 .on_input(Message::SearchChanged)
                 .width(Length::Fixed(245.0)),
-            button(text("Add files").size(12))
-                .style(button::primary)
-                .on_press(Message::PickFiles),
+            button(
+                row![
+                    icon("assets/icons/upload.svg", 15.0, Color::WHITE),
+                    text("Add files").size(12),
+                ]
+                .align_y(Alignment::Center)
+                .spacing(8),
+            )
+            .style(button::primary)
+            .on_press(Message::PickFiles),
         ]
         .align_y(Alignment::Center)
         .spacing(12);
@@ -607,13 +753,11 @@ impl App {
                 if let Component::Normal(name) = component {
                     accumulated.push(name);
                     let destination = accumulated.clone();
-                    breadcrumbs = breadcrumbs
-                        .push(text("/").size(12))
-                        .push(
-                            button(text(name.to_string_lossy().to_string()).size(12))
-                                .style(button::text)
-                                .on_press(Message::NavigateTo(destination)),
-                        );
+                    breadcrumbs = breadcrumbs.push(text("/").size(12)).push(
+                        button(text(name.to_string_lossy().to_string()).size(12))
+                            .style(button::text)
+                            .on_press(Message::NavigateTo(destination)),
+                    );
                 }
             }
         }
@@ -640,9 +784,7 @@ impl App {
 
         let mut file_rows = column![
             row![
-                text("NAME")
-                    .size(10)
-                    .color(Color::from_rgb8(143, 149, 158)),
+                text("NAME").size(10).color(Color::from_rgb8(143, 149, 158)),
                 Space::new().width(Length::Fill),
                 text("MODIFIED")
                     .size(10)
@@ -724,7 +866,7 @@ impl App {
                 "●  Local library ready"
             })
             .size(10)
-            .color(Color::from_rgb8(110, 157, 126)),
+            .color(Color::from_rgb8(112, 126, 148)),
             Space::new().width(Length::Fill),
             text(&self.status)
                 .size(10)
@@ -755,35 +897,27 @@ impl App {
 
     fn file_row(&self, entry: &CatalogEntry) -> Element<'_, Message> {
         let is_selected = self.selected.as_deref() == Some(entry.relative_path.as_str());
-        let icon = if entry.is_directory {
-            "▰"
-        } else {
-            file_symbol(&entry.name)
-        };
+        let icon_path = file_icon_path(&entry.name, entry.is_directory);
         let label = if entry.is_directory {
             "Folder"
         } else {
             file_type_label(&entry.name)
         };
-        let action = if entry.is_directory && self.section == Section::AllFiles && self.search.is_empty() {
-            Message::EnterDirectory(entry.relative_path.clone())
-        } else {
-            Message::SelectEntry(entry.relative_path.clone())
-        };
+        let action =
+            if entry.is_directory && self.section == Section::AllFiles && self.search.is_empty() {
+                Message::EnterDirectory(entry.relative_path.clone())
+            } else {
+                Message::SelectEntry(entry.relative_path.clone())
+            };
 
         let row_button = button(
             row![
-                text(icon)
-                    .size(18)
-                    .width(Length::Fixed(28.0))
-                    .color(Color::from_rgb8(66, 132, 228)),
+                icon(icon_path, 23.0, Color::WHITE),
                 column![
                     text(entry.name.clone())
                         .size(13)
                         .color(Color::from_rgb8(38, 43, 51)),
-                    text(label)
-                        .size(10)
-                        .color(Color::from_rgb8(139, 145, 155)),
+                    text(label).size(10).color(Color::from_rgb8(139, 145, 155)),
                 ]
                 .spacing(2),
                 Space::new().width(Length::Fill),
@@ -792,7 +926,7 @@ impl App {
                     .width(Length::Fixed(105.0))
                     .color(Color::from_rgb8(116, 123, 133)),
                 text(if entry.is_directory {
-                    "—".to_owned()
+                    String::new()
                 } else {
                     format_size(entry.size_bytes)
                 })
@@ -812,15 +946,13 @@ impl App {
         })
         .on_press(action);
 
-        let favorite_button = button(
-            text(if entry.starred { "★" } else { "☆" })
-                .size(17)
-                .color(if entry.starred {
-                    Color::from_rgb8(225, 164, 48)
-                } else {
-                    Color::from_rgb8(160, 166, 175)
-                }),
-        )
+        let favorite_button = button(text(if entry.starred { "★" } else { "☆" }).size(17).color(
+            if entry.starred {
+                Color::from_rgb8(225, 164, 48)
+            } else {
+                Color::from_rgb8(160, 166, 175)
+            },
+        ))
         .style(button::text)
         .on_press(Message::ToggleFavorite(
             entry.relative_path.clone(),
@@ -839,23 +971,23 @@ impl App {
     }
 
     fn details_panel(&self) -> Element<'_, Message> {
-        let selected = self
-            .selected
-            .as_ref()
-            .and_then(|path| self.listing.entries.iter().find(|entry| &entry.relative_path == path));
+        let selected = self.selected.as_ref().and_then(|path| {
+            self.listing
+                .entries
+                .iter()
+                .find(|entry| &entry.relative_path == path)
+        });
 
         let content = if let Some(entry) = selected {
             column![
                 text("DETAILS")
                     .size(10)
                     .color(Color::from_rgb8(140, 147, 157)),
-                text(if entry.is_directory {
-                    "▰"
-                } else {
-                    file_symbol(&entry.name)
-                })
-                .size(34)
-                .color(Color::from_rgb8(67, 132, 226)),
+                icon(
+                    file_icon_path(&entry.name, entry.is_directory),
+                    32.0,
+                    Color::from_rgb8(67, 132, 226),
+                ),
                 text(entry.name.clone())
                     .size(16)
                     .color(Color::from_rgb8(35, 40, 49)),
@@ -867,7 +999,9 @@ impl App {
                 .size(11)
                 .color(Color::from_rgb8(130, 137, 147)),
                 rule::horizontal(1),
-                text("LOCATION").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("LOCATION")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text(entry.relative_path.clone())
                     .size(11)
                     .color(Color::from_rgb8(73, 80, 90)),
@@ -878,9 +1012,13 @@ impl App {
                     format_size(entry.size_bytes)
                 })
                 .size(12),
-                text("MODIFIED").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("MODIFIED")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text(relative_modified(entry.modified_unix_ms)).size(12),
-                text("AVAILABILITY").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("AVAILABILITY")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text("Stored on this device")
                     .size(12)
                     .color(Color::from_rgb8(73, 80, 90)),
@@ -896,7 +1034,9 @@ impl App {
                     !entry.starred,
                 )),
                 Space::new().height(Length::Fixed(4.0)),
-                text("RENAME").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("RENAME")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text_input("New name", &self.rename_name).on_input(Message::RenameNameChanged),
                 button(text("Save name").size(11))
                     .style(button::secondary)
@@ -909,7 +1049,7 @@ impl App {
                 if self.confirm_delete {
                     column![
                         text("Delete this item?").size(12),
-                        text("Non-empty folders are kept safe.").size(10),
+                        text("Folders with files are kept safe.").size(10),
                         row![
                             button("Cancel")
                                 .style(button::text)
@@ -951,6 +1091,61 @@ impl App {
     }
 }
 
+enum WatchStreamState {
+    Start(PathBuf),
+    Retry(PathBuf),
+    Active(PathBuf, VaultWatcher, WatchReceiver),
+}
+
+fn watch_vault_stream(
+    root: &Arc<Path>,
+) -> Pin<Box<dyn iced::futures::Stream<Item = Message> + Send + 'static>> {
+    use iced::futures::stream;
+
+    Box::pin(stream::unfold(
+        WatchStreamState::Start(root.to_path_buf()),
+        |state| async move {
+            match state {
+                WatchStreamState::Start(root) => match VaultWatcher::watch(&root, 512) {
+                    Ok((watcher, mut receiver)) => match receiver.recv_batch().await {
+                        Some(batch) => Some((
+                            Message::WatcherBatch(batch),
+                            WatchStreamState::Active(root, watcher, receiver),
+                        )),
+                        None => Some((
+                            Message::WatcherFailed(String::from("watch stream closed")),
+                            WatchStreamState::Retry(root),
+                        )),
+                    },
+                    Err(error) => Some((
+                        Message::WatcherFailed(error.to_string()),
+                        WatchStreamState::Retry(root),
+                    )),
+                },
+                WatchStreamState::Retry(root) => {
+                    futures_timer::Delay::new(Duration::from_secs(5)).await;
+                    Some((
+                        Message::WatcherFailed(String::from("retrying watcher startup")),
+                        WatchStreamState::Start(root),
+                    ))
+                }
+                WatchStreamState::Active(root, watcher, mut receiver) => {
+                    match receiver.recv_batch().await {
+                        Some(batch) => Some((
+                            Message::WatcherBatch(batch),
+                            WatchStreamState::Active(root, watcher, receiver),
+                        )),
+                        None => Some((
+                            Message::WatcherFailed(String::from("watch stream closed")),
+                            WatchStreamState::Retry(root),
+                        )),
+                    }
+                }
+            }
+        },
+    ))
+}
+
 async fn load_catalog(
     catalog: Catalog,
     root: PathBuf,
@@ -959,11 +1154,9 @@ async fn load_catalog(
     section: Section,
     scan: bool,
 ) -> Result<LoadedData, String> {
-    tokio::task::spawn_blocking(move || {
-        load_catalog_sync(&catalog, &root, &directory, &search, section, scan)
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    spawn_blocking(move || load_catalog_sync(&catalog, &root, &directory, &search, section, scan))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 fn load_catalog_sync(
@@ -1037,20 +1230,18 @@ fn default_vault_root() -> PathBuf {
         return PathBuf::from(path);
     }
 
-    if cfg!(target_os = "windows") {
-        if let Some(local) = env::var_os("LOCALAPPDATA") {
-            return PathBuf::from(local).join("Cloud").join("Vault");
-        }
+    #[cfg(target_os = "windows")]
+    if let Some(local) = env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(local).join("Cloud").join("Vault");
     }
 
-    if cfg!(target_os = "macos") {
-        if let Some(home) = env::var_os("HOME") {
-            return PathBuf::from(home)
-                .join("Library")
-                .join("Application Support")
-                .join("Cloud")
-                .join("Vault");
-        }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("Cloud")
+            .join("Vault");
     }
 
     if let Some(data_home) = env::var_os("XDG_DATA_HOME") {
@@ -1085,29 +1276,50 @@ fn valid_item_name(name: &str) -> bool {
         && !name.contains('\0')
 }
 
+fn icon(path: &'static str, size: f32, color: Color) -> iced::widget::Svg<'static> {
+    let file_name = Path::new(path).file_name().unwrap_or_default().to_owned();
+    let resolved = env::var_os("CLOUD_ASSET_DIR")
+        .map(PathBuf::from)
+        .map(|directory| directory.join(&file_name))
+        .or_else(|| {
+            let executable = env::current_exe().ok()?;
+            let bundled = executable
+                .parent()?
+                .join("assets")
+                .join("icons")
+                .join(&file_name);
+            bundled.exists().then_some(bundled)
+        })
+        .unwrap_or_else(|| PathBuf::from(path));
+
+    iced::widget::Svg::from_path(resolved)
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .style(move |_, _| iced::widget::svg::Style { color: Some(color) })
+}
+
 fn card_style(_: &Theme) -> container::Style {
-    container::Style::default()
-        .background(Color::WHITE)
-        .border(
-            Border::default()
-                .color(Color::from_rgb8(231, 233, 237))
-                .width(1.0)
-                .rounded(13.0),
-        )
+    container::Style::default().background(Color::WHITE).border(
+        Border::default()
+            .color(Color::from_rgb8(231, 233, 237))
+            .width(1.0)
+            .rounded(13.0),
+    )
 }
 
 fn row_style(_: &Theme) -> container::Style {
-    container::Style::default()
-        .background(Color::WHITE)
-        .border(
-            Border::default()
-                .color(Color::from_rgb8(244, 245, 247))
-                .width(0.5)
-                .rounded(8.0),
-        )
+    container::Style::default().background(Color::WHITE).border(
+        Border::default()
+            .color(Color::from_rgb8(244, 245, 247))
+            .width(0.5)
+            .rounded(8.0),
+    )
 }
 
-fn file_symbol(name: &str) -> &'static str {
+fn file_icon_path(name: &str, is_directory: bool) -> &'static str {
+    if is_directory {
+        return "assets/icons/folder.svg";
+    }
     match Path::new(name)
         .extension()
         .and_then(|value| value.to_str())
@@ -1115,15 +1327,19 @@ fn file_symbol(name: &str) -> &'static str {
         .to_ascii_lowercase()
         .as_str()
     {
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => "▧",
-        "mp4" | "mov" | "mkv" => "▶",
-        "mp3" | "wav" | "flac" => "♫",
-        "pdf" => "▤",
-        "zip" | "7z" | "rar" | "tar" | "gz" => "▱",
-        "rs" | "py" | "js" | "ts" | "go" | "toml" | "json" => "</>",
-        "md" | "txt" | "doc" | "docx" => "≡",
-        "csv" | "xls" | "xlsx" => "▦",
-        _ => "◫",
+        "pdf" => "assets/icons/pdf.svg",
+        "doc" | "docx" | "odt" | "rtf" | "txt" | "md" => "assets/icons/document.svg",
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "heic" | "avif" => {
+            "assets/icons/image.svg"
+        }
+        "mp4" | "mov" | "mkv" | "webm" | "avi" => "assets/icons/video.svg",
+        "mp3" | "wav" | "flac" | "m4a" | "aac" | "ogg" => "assets/icons/audio.svg",
+        "zip" | "7z" | "rar" | "tar" | "gz" | "bz2" | "xz" => "assets/icons/archive.svg",
+        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "go" | "json" | "toml" | "yaml" | "yml"
+        | "html" | "css" | "sh" | "sql" | "java" | "c" | "cpp" | "h" => "assets/icons/code.svg",
+        "csv" | "xls" | "xlsx" | "ods" => "assets/icons/spreadsheet.svg",
+        "ppt" | "pptx" | "key" => "assets/icons/presentation.svg",
+        _ => "assets/icons/files.svg",
     }
 }
 
@@ -1136,20 +1352,26 @@ fn file_type_label(name: &str) -> &'static str {
         .as_str()
     {
         "pdf" => "PDF document",
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => "Image",
-        "mp4" | "mov" | "mkv" => "Video",
-        "mp3" | "wav" | "flac" => "Audio",
-        "zip" | "7z" | "rar" | "tar" | "gz" => "Archive",
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "heic" | "avif" => "Image",
+        "mp4" | "mov" | "mkv" | "webm" | "avi" => "Video",
+        "mp3" | "wav" | "flac" | "m4a" | "aac" | "ogg" => "Audio",
+        "zip" | "7z" | "rar" | "tar" | "gz" | "bz2" | "xz" => "Archive",
         "rs" => "Rust source",
         "py" => "Python source",
-        "js" | "ts" => "JavaScript / TypeScript",
+        "js" | "ts" | "tsx" | "jsx" => "JavaScript / TypeScript",
         "go" => "Go source",
-        "csv" => "CSV spreadsheet",
-        "xls" | "xlsx" => "Spreadsheet",
-        "md" => "Markdown",
-        "txt" => "Text document",
-        "doc" | "docx" => "Word document",
+        "java" => "Java source",
+        "c" | "cpp" | "h" => "C/C++ source",
+        "sql" => "SQL file",
+        "yaml" | "yml" => "YAML file",
+        "toml" => "TOML file",
         "json" => "JSON file",
+        "csv" => "CSV spreadsheet",
+        "xls" | "xlsx" | "ods" => "Spreadsheet",
+        "ppt" | "pptx" | "key" => "Presentation",
+        "md" => "Markdown",
+        "txt" | "rtf" | "odt" => "Text document",
+        "doc" | "docx" => "Word document",
         _ => "File",
     }
 }
@@ -1184,3 +1406,49 @@ fn relative_modified(timestamp_ms: u64) -> String {
     }
 }
 
+#[cfg(test)]
+mod icon_tests {
+    use super::file_icon_path;
+
+    #[test]
+    fn common_file_types_have_distinct_color_icons() {
+        assert_eq!(
+            file_icon_path("Quarterly.PDF", false),
+            "assets/icons/pdf.svg"
+        );
+        assert_eq!(
+            file_icon_path("portrait.HEIC", false),
+            "assets/icons/image.svg"
+        );
+        assert_eq!(
+            file_icon_path("launch.MP4", false),
+            "assets/icons/video.svg"
+        );
+        assert_eq!(
+            file_icon_path("theme.FLAC", false),
+            "assets/icons/audio.svg"
+        );
+        assert_eq!(
+            file_icon_path("backup.ZIP", false),
+            "assets/icons/archive.svg"
+        );
+        assert_eq!(file_icon_path("main.RS", false), "assets/icons/code.svg");
+        assert_eq!(
+            file_icon_path("budget.XLSX", false),
+            "assets/icons/spreadsheet.svg"
+        );
+        assert_eq!(
+            file_icon_path("slides.PPTX", false),
+            "assets/icons/presentation.svg"
+        );
+    }
+
+    #[test]
+    fn folders_and_unknown_files_have_safe_fallbacks() {
+        assert_eq!(file_icon_path("Photos", true), "assets/icons/folder.svg");
+        assert_eq!(
+            file_icon_path("data.unknown", false),
+            "assets/icons/files.svg"
+        );
+    }
+}

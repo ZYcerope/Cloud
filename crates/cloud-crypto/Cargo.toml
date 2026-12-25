@@ -1,0 +1,14 @@
+[package]
+name = "cloud-crypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "File-level authenticated encryption primitives for Cloud"
+
+[dependencies]
+chacha20poly1305.workspace = true
+getrandom.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true

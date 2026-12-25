@@ -1,142 +1,159 @@
 <div align="center">
-  <img src="assets/brand/cloud-mark.svg" width="104" height="104" alt="Cloud mark">
+  <img src="assets/brand/cloudmark.svg" width="88" height="88" alt="Cloud">
   <h1>Cloud</h1>
-  <p><strong>A lightweight, local-first drive for Linux, macOS and Windows.</strong></p>
-  <p>Native Rust desktop · Persistent metadata catalog · Fast local search · White iCloud-inspired UI</p>
-  <img src="https://img.shields.io/badge/version-0.3.0-111111?style=flat-square" alt="Version">
-  <img src="https://img.shields.io/badge/Rust-1.101.0-dea584?style=flat-square&logo=rust&logoColor=white" alt="Rust">
-  <img src="https://img.shields.io/badge/Iced-0.14-6b8afd?style=flat-square" alt="Iced">
-  <img src="https://img.shields.io/badge/SQLite-WAL-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
-  <br><a href="#overview">Overview</a> · <a href="#architecture">Architecture</a> · <a href="#build">Build</a> · <a href="docs/ROADMAP.md">Roadmap</a>
+  <p><strong>A calm, fast home for your files.</strong></p>
+  <p>Rust desktop · Local first · Fast file library · Clean white interface</p>
+  <img src="https://img.shields.io/badge/version-0.1.4-111111?style=flat-square" alt="Version 0.1.4">
+  <img src="https://img.shields.io/badge/Rust-1.101.0-111111?style=flat-square&logo=rust&logoColor=white" alt="Rust">
+  <img src="https://img.shields.io/badge/License-Apache--2.0-111111?style=flat-square" alt="Apache 2.0">
 </div>
 
 ---
 
-## Overview
+## What Cloud is
 
-Cloud is a Rust-first desktop drive built around fast local access, predictable resource use and a calm white file-management interface. Its visual direction takes inspiration from iCloud Drive: simple navigation, restrained separators, clear file hierarchy, recent items and favorites.
+Cloud is a Rust desktop drive with a clean, white file library and a local first storage engine. The interface takes visual direction from iCloud Drive, while the implementation is designed to work across Windows, macOS and Linux.
 
-**0.3.0 adds a persistent metadata layer.** Cloud indexes the vault into a local SQLite catalog, supports global name search, remembers favorites and recently selected files, and keeps those features after an application restart. Metadata is kept separate from file contents. The desktop performs scanning and database work away from the UI update loop.
+**0.1.4 is an engineering foundation release, not an iCloud replacement yet.** Local file operations, indexing, filesystem monitoring, durable change tracking, content defined chunking and cryptographic building blocks are being developed and tested. Production sign in, remote storage, multi device sync, sharing, native cloud placeholders and mobile clients are not complete.
 
-Cloud remains a **local-first drive, not yet a hosted multi-device cloud service**. Account authentication, remote object storage, network transfers, device sync, sharing and end-to-end encryption are not implemented. The interface does not label local files as remotely synced.
+The distinction matters: a local file appearing in the library is not evidence that it has reached another device. Cloud will only show a remote state after a server has acknowledged and verified the corresponding revision.
 
 ## Product principles
 
-- **Local-first:** imported files are available on the device without a network connection.
-- **Persistent metadata:** file index, favorites and recent-activity history are stored in SQLite.
-- **Bounded work:** directory snapshots have a 2,000-entry limit; scans and database operations run on a blocking worker.
-- **Streaming I/O:** imports do not load entire file contents into memory.
-- **Backpressure:** synchronization primitives use bounded queues.
-- **Path safety:** relative paths are validated, symlinks are skipped during indexing, and destructive operations avoid recursive folder deletion.
-- **Honest sync state:** remote availability is not implied by local availability.
-- **Measured performance:** no speed claim is made without reproducible benchmarks on named hardware.
+- **Quiet interface:** white surfaces, restrained gray text, one clear blue action color, no green status decoration, no decorative surface gradients or noisy cards. File icons use restrained blue, violet, amber and coral gradients to make file types recognizable.
+- **Local first:** files remain available on the device when offline.
+- **Correctness before speed claims:** watcher events are hints; reconciliation and content hashes detect missed changes.
+- **Bounded work:** file reads, chunk buffers, queues, previews and retry loops have explicit limits.
+- **Encrypted objects:** content encryption is separate from account authentication.
+- **Preserve user data:** conflicts and previous revisions must never be silently discarded.
+- **Evidence over slogans:** performance numbers are published only with a repeatable workload and named hardware.
 
-## 0.3.0 feature map
+## Current implementation
 
-| Area | Status |
+| Area | 0.1.4 status |
 |---|---|
-| Native Linux, macOS and Windows desktop shell | Implemented |
-| Clean white, iCloud-inspired workspace | Implemented |
-| Real local vault and native multi-file import | Implemented |
-| Create folders, rename items and safe deletion | Implemented |
-| Persistent SQLite metadata catalog (WAL) | Implemented |
-| Global file-name search | Implemented |
-| Persistent Favorites | Implemented |
-| Recently selected files | Implemented |
-| Local storage usage and file details | Implemented |
-| Background scan/database work | Implemented |
-| Streaming BLAKE3 checksums and chunk digests | Implemented |
-| Bounded sync command queue | Implemented |
-| Health/status HTTP service | Implemented |
-| Native filesystem watcher and incremental reconciliation | Planned |
-| File content previews and thumbnail cache | Planned |
-| Durable local change journal | Planned |
-| Account authentication and device enrollment | Planned |
-| Remote object storage and resumable transfers | Planned |
-| Offline-first multi-device synchronization | Planned |
-| Conflict resolution and version history | Planned |
-| Shared folders and access links | Planned |
-| End-to-end encryption and key lifecycle | Planned |
-| Signed installers and auto-updates | Planned |
+| Native Rust desktop application | Implemented |
+| White file library with All Files, Recents and Favorites | Implemented |
+| Local vault, import, folder creation, rename and delete | Implemented |
+| Persistent SQLite catalog and search | Implemented |
+| Recursive filesystem watcher with bounded event queue | Implemented |
+| Durable change journal and crash recovery | Implemented |
+| Retry scheduler and back pressure | Implemented |
+| FastCDC 2020 streaming chunk boundaries | Library implementation, validation pending |
+| BLAKE3 chunk and file digests | Implemented |
+| XChaCha20 Poly1305 encryption primitives | Library primitives |
+| OIDC PKCE and operating system credential store | Integration primitives |
+| Bounded WebP thumbnail generation | Library primitive |
+| Account, device, revision and share contracts | Protocol models only |
+| Production account service and device enrolment | Not implemented |
+| Remote upload, download and cross device sync | Not implemented |
+| Full end to end key management and recovery | Not implemented |
+| Share links, version history and restore service | Not implemented |
+| macOS File Provider and Windows Cloud Files integration | Not implemented |
+| Linux virtual drive and mobile clients | Not implemented |
 
-## Architecture
+## Visual direction
+
+The icon system uses original, color-coded vector artwork for folders, documents, PDF, images, video, audio, archives, code, spreadsheets and presentations. The app mark uses a layered blue and violet cloud with a file card. Icons remain crisp SVG assets and require no network requests at runtime.
+
+The target is a familiar file browser: a steady sidebar, clear breadcrumb path, compact toolbar, readable file rows, subtle dividers and restrained typography. Blue is reserved for primary actions and selection. Status is conveyed with neutral text and icons rather than decorative green badges.
+
+Screenshots and the screen recording are captured from the running desktop application by the demo workflow. They are not generated mockups.
+
+![Cloud desktop library](docs/media/cloud-library.png)
+
+![Cloud recent files](docs/media/cloud-recents.png)
+
+![Cloud favorites](docs/media/cloud-favorites.png)
+
+<video controls width="100%" src="docs/media/cloud-demo.mp4"></video>
+
+[Open the 60 fps screen recording](docs/media/cloud-demo.mp4)
+
+## Target architecture
+
+The architecture borrows the useful parts of OpenCloud's storage space model without copying a large distributed service topology into an early product. Personal, team and shared libraries become explicit spaces with independent permissions and quotas. The first server is a modular Rust service with well separated domains, not a fleet of microservices that would add deployment and debugging cost before there is meaningful load.
 
 ```mermaid
-flowchart TD
-    UI["Desktop UI · Iced / wgpu"] --> APP["Application state and commands"]
-    APP --> CATALOG["Local metadata catalog"]
-    CATALOG --> DB["SQLite · WAL"]
-    APP --> VAULT["Local vault"]
-    VAULT --> FS["Filesystem"]
-    VAULT --> STREAM["Bounded streaming I/O"]
-    STREAM --> HASH["BLAKE3 integrity"]
-    APP --> QUEUE["Bounded sync queue"]
-    QUEUE -. "future remote transport" .-> API["Versioned sync API"]
-    API -. "future" .-> SERVER["Axum service"]
-    SERVER -. "future" .-> OBJECTS["Object storage"]
+flowchart TB
+    subgraph Devices
+      UI[Native desktop UI]
+      FS[Native filesystem integration]
+      CAT[SQLite catalog]
+      JOURNAL[Durable change journal]
+      CDC[FastCDC streaming]
+      HASH[BLAKE3 verification]
+      AEAD[XChaCha20 Poly1305]
+      FS --> CAT
+      CAT --> JOURNAL
+      JOURNAL --> CDC --> HASH --> AEAD
+      UI --> CAT
+    end
+    AEAD -->|Encrypted chunks and manifests| API
+    subgraph Service
+      API[Rust API]
+      ID[Identity and device service]
+      META[PostgreSQL metadata]
+      OUTBOX[Transactional outbox]
+      STORE[Object storage]
+      API --> ID
+      API --> META
+      META --> OUTBOX
+      API --> STORE
+    end
 ```
 
-| Component | Responsibility |
-|---|---|
-| `apps/desktop` | Iced desktop interface, native file picker and user actions |
-| `crates/cloud-catalog` | SQLite schema, full-scan reconciliation, search, Favorites and Recents |
-| `crates/cloud-core` | Streaming checksums, chunk metadata and transfer primitives |
-| `crates/cloud-protocol` | Serializable domain and wire types |
-| `crates/cloud-storage` | Vault paths, directory listing, atomic imports and local file operations |
-| `crates/cloud-sync` | Bounded synchronization command queue |
-| `crates/cloud-server` | Axum health/status boundary |
-| `tools/publisher` | Release checksum utility |
-| `tools/benchmark_report.py` | JSONL benchmark summarizer |
+### Client
 
-See [Architecture](docs/ARCHITECTURE.md), [Sync design](docs/SYNC_DESIGN.md) and [Performance engineering](docs/PERFORMANCE.md).
+- Rust native application with a UI layer separated from storage, sync and cryptography.
+- SQLite WAL catalog for local metadata, search, favorites, recents and the durable journal.
+- Native watcher for quick change detection, plus a periodic full reconciliation to recover from missed events.
+- FastCDC streaming chunk boundaries so edits can reuse unchanged content. Each chunk gets a BLAKE3 digest and authenticated encryption before transfer.
+- Bounded concurrency and back pressure. A large file must not become a full file sized RAM allocation.
 
-## Local data locations
+### Service
 
-The vault and metadata database live in the per-user application-data area:
+- One Rust service with modular domains for identity, devices, spaces, metadata, revisions, shares and object access.
+- PostgreSQL for transactional account and file metadata.
+- S3 compatible object storage for immutable encrypted chunks. A storage abstraction can support local development and multiple object providers.
+- Transactional outbox for reliable change events. Add a broker only when measurements show that direct workers and database backed delivery are insufficient.
+- Public HTTPS API; internal modules communicate through typed interfaces. Avoid distributed transactions and duplicated sources of truth.
 
-- Windows: `%LOCALAPPDATA%/Cloud/Vault` and `%LOCALAPPDATA%/Cloud/catalog.sqlite3`
-- macOS: `~/Library/Application Support/Cloud/Vault` and `~/Library/Application Support/Cloud/catalog.sqlite3`
-- Linux: `$XDG_DATA_HOME/Cloud/Vault` and `$XDG_DATA_HOME/Cloud/catalog.sqlite3`; defaults to `~/.local/share/Cloud`
+### Accounts and devices
 
-Override paths with `CLOUD_VAULT_DIR` and `CLOUD_INDEX_DB`. The catalog stores metadata only, not file bodies. Rebuilding the catalog from the vault does not delete user files.
+An account owns spaces. Each enrolled device has its own identity and revocation state. Signing in proves account access; it does not decrypt file content. Device enrolment must bind a new device to the account through an authenticated approval flow. Revocation blocks future requests and key envelopes for that device.
 
-## Build
+The end to end encryption design must include per revision data keys, authenticated chunk metadata, device key envelopes, key rotation and a recovery method that does not give the server plaintext keys. The current crate provides encryption primitives only; the complete lifecycle still requires implementation and independent review.
 
-### Requirements
+### Sync, versions and sharing
 
-- Rust stable **1.101.0** (pinned in `rust-toolchain.toml`)
-- Cargo and the native graphics/build tools required by Iced/wgpu
-- A C compiler for the bundled SQLite build
-- Linux: supported desktop session and native file-dialog portal requirements
-- macOS: Xcode Command Line Tools
-- Windows: Visual Studio C++ Build Tools and the Windows SDK
+A file revision is immutable. Its manifest lists ordered chunks, lengths and digests. Uploads are resumable and idempotent. A new revision becomes visible only after every referenced chunk is stored and verified. Conflicts preserve both edits.
 
-### Workspace checks
+Share links use narrow permissions, revocation, optional expiration and download limits. The service stores a hash of each link token, not the raw token. Version history is append only and supports restore by creating a new revision.
+
+### Native operating system integration
+
+A genuine cloud drive requires more than a watcher. macOS needs File Provider integration, Windows needs the Cloud Files API, and Linux needs a supported virtual filesystem integration. These are separate platform projects and must be validated on each operating system before Cloud can claim on demand files or Files On Demand behavior.
+
+## Build and test
+
+Requirements: Rust 1.101.0, Cargo, a C compiler for bundled SQLite and the native desktop build dependencies for your operating system.
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 cargo run -p cloud-desktop
-cargo run -p cloud-server
 ```
 
-The server binds to `127.0.0.1:8080` by default. The current HTTP service exposes health/status diagnostics only and must not be exposed to the public internet.
+Run the local diagnostics service with `cargo run -p cloud-server`. It binds to loopback and exposes health/status only. It is not a production sync service and must not be exposed to the public internet.
 
 ## Performance
 
-The catalog stores metadata in SQLite with WAL journaling and indexed paths, names, favorites and recent timestamps. File contents are never read just to draw a row. Scans execute on a blocking worker, and the visible listing is capped at 2,000 entries to bound UI allocations. Large folder virtualization and filesystem watcher-based incremental updates remain future work.
+Resource limits in code are safety bounds, not benchmark results. The performance plan defines idle CPU, memory, search latency, chunk throughput, sync reuse and UI frame pacing tests. No claim that Cloud beats iCloud, Syncthing, Seafile or OpenCloud is made until measurements are published.
 
-See [Performance engineering](docs/PERFORMANCE.md) for the benchmark protocol and [Security model](docs/SECURITY.md) for current limitations.
-
-## Releases
-
-- Current engineering milestone: **0.3.0**
-- Release notes: [CHANGELOG.md](CHANGELOG.md)
-- Packaging notes: [Linux](packages/linux/README.md) · [macOS](packages/macos/README.md) · [Windows](packages/windows/README.md)
-
-No signed installer or production cloud endpoint is advertised until the corresponding build, security and integration checks exist.
+See [Performance](docs/PERFORMANCE.md), [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Sync design](docs/SYNC_DESIGN.md) and [Roadmap](docs/ROADMAP.md).
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache 2.0. Third party icon assets retain their original licenses; see [icon notices](assets/icons/README.md).
