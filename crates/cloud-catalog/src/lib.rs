@@ -295,8 +295,7 @@ impl Catalog {
         }
 
         let mut connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
-        let transaction =
-            connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut statement = transaction.prepare(
             "SELECT relative_path FROM files
              WHERE relative_path = ?1
