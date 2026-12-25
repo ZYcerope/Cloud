@@ -1,5 +1,6 @@
 use std::{
     env,
+    io::Cursor,
     path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -89,7 +90,7 @@ enum Message {
     RestoreSelected,
     CreateSnapshot,
     RestoreSnapshot(String),
-    SelectionLoaded(String, String, Vec<SnapshotEntry>),
+    SelectionLoaded(String, String, Vec<SnapshotEntry>, Option<Vec<u8>>),
     CancelDelete,
     OperationFinished(Result<String, String>),
 }
@@ -114,6 +115,7 @@ struct App {
     selected: Option<String>,
     confirm_delete: bool,
     preview: String,
+    thumbnail: Option<iced::widget::image::Handle>,
     snapshots: Vec<SnapshotEntry>,
     loading: bool,
     status: String,
@@ -150,6 +152,7 @@ impl App {
             selected: None,
             confirm_delete: false,
             preview: String::new(),
+            thumbnail: None,
             snapshots: Vec::new(),
             loading: initially_loading,
             status: initial_status,
@@ -228,6 +231,7 @@ impl App {
                 self.section = section;
                 self.selected = None;
                 self.preview.clear();
+                self.thumbnail = None;
                 self.snapshots.clear();
                 self.loading = true;
                 self.refresh_task(false)
@@ -268,20 +272,22 @@ impl App {
                 Task::perform(
                     load_selection_data(root, catalog, path.clone(), !entry.is_directory, in_trash),
                     move |result| match result {
-                        Ok((preview, snapshots)) => {
-                            Message::SelectionLoaded(path, preview, snapshots)
+                        Ok((preview, snapshots, thumbnail)) => {
+                            Message::SelectionLoaded(path, preview, snapshots, thumbnail)
                         }
                         Err(error) => Message::SelectionLoaded(
                             path,
                             format!("Preview unavailable: {error}"),
                             Vec::new(),
+                            None,
                         ),
                     },
                 )
             }
-            Message::SelectionLoaded(path, preview, snapshots) => {
+            Message::SelectionLoaded(path, preview, snapshots, thumbnail) => {
                 if self.selected.as_deref() == Some(path.as_str()) {
                     self.preview = preview;
+                    self.thumbnail = thumbnail.map(iced::widget::image::Handle::from_bytes);
                     self.snapshots = snapshots;
                 }
                 Task::none()
@@ -567,6 +573,7 @@ impl App {
                 }
                 self.selected = None;
                 self.preview.clear();
+                self.thumbnail = None;
                 self.snapshots.clear();
                 self.rename_name.clear();
                 self.new_folder_name.clear();
@@ -1185,6 +1192,29 @@ impl App {
             ]
             .spacing(9);
 
+            if let Some(thumbnail) = self.thumbnail.clone() {
+                panel = panel
+                    .push(
+                        text("IMAGE PREVIEW")
+                            .size(10)
+                            .color(Color::from_rgb8(140, 147, 157)),
+                    )
+                    .push(
+                        container(
+                            iced::widget::image(thumbnail)
+                                .width(Length::Fill)
+                                .height(Length::Fixed(150.0)),
+                        )
+                        .width(Length::Fill)
+                        .padding(6)
+                        .style(|_| {
+                            container::Style::default()
+                                .background(Color::from_rgb8(247, 250, 255))
+                                .border(Border::default().rounded(10.0))
+                        }),
+                    );
+            }
+
             if !entry.is_directory && self.section != Section::Duplicates {
                 panel = panel
                     .push(rule::horizontal(1))
@@ -1422,7 +1452,7 @@ async fn load_trash(catalog: Catalog, root: PathBuf, search: String) -> Result<L
             .await
             .map_err(|error| error.to_string())??;
 
-    let vault = LocalVault::open(root)
+    let vault = LocalVault::open(root.clone())
         .await
         .map_err(|error| error.to_string())?;
     let query = search.trim().to_lowercase();
@@ -1628,7 +1658,7 @@ async fn load_selection_data(
     path: String,
     is_file: bool,
     in_trash: bool,
-) -> Result<(String, Vec<SnapshotEntry>), String> {
+) -> Result<(String, Vec<SnapshotEntry>, Option<Vec<u8>>), String> {
     let vault = LocalVault::open(root)
         .await
         .map_err(|error| error.to_string())?;
@@ -1662,6 +1692,16 @@ async fn load_selection_data(
         Vec::new()
     };
 
+    let thumbnail = if is_file && !in_trash && is_thumbnail_image(&path) {
+        let thumbnail_root = root.clone();
+        let thumbnail_path = path.clone();
+        tokio::task::spawn_blocking(move || create_image_thumbnail(&thumbnail_root, &thumbnail_path))
+            .await
+            .map_err(|error| error.to_string())??
+    } else {
+        None
+    };
+
     if is_file && !in_trash {
         if let Some(catalog) = catalog {
             let recent_path = path.clone();
@@ -1675,7 +1715,132 @@ async fn load_selection_data(
         }
     }
 
-    Ok((preview, snapshots))
+    Ok((preview, snapshots, thumbnail))
+}
+
+fn is_thumbnail_image(path: &str) -> bool {
+    matches!(
+        Path::new(path)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp"
+    )
+}
+
+fn create_image_thumbnail(root: &Path, relative: &str) -> Result<Option<Vec<u8>>, String> {
+    const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
+    const MAX_SOURCE_PIXELS: u64 = 20_000_000;
+    const MAX_CACHE_BYTES: u64 = 2 * 1024 * 1024;
+
+    let root = std::fs::canonicalize(root).map_err(|error| error.to_string())?;
+    let source = root.join(relative);
+    let link_metadata = std::fs::symlink_metadata(&source).map_err(|error| error.to_string())?;
+    if link_metadata.file_type().is_symlink() || !link_metadata.is_file() {
+        return Ok(None);
+    }
+    let source = std::fs::canonicalize(source).map_err(|error| error.to_string())?;
+    if !source.starts_with(&root) {
+        return Ok(None);
+    }
+    let metadata = std::fs::metadata(&source).map_err(|error| error.to_string())?;
+    if metadata.len() > MAX_SOURCE_BYTES {
+        return Ok(None);
+    }
+
+    let (width, height) = image::image_dimensions(&source).map_err(|error| error.to_string())?;
+    if width == 0
+        || height == 0
+        || width > 12_000
+        || height > 12_000
+        || u64::from(width) * u64::from(height) > MAX_SOURCE_PIXELS
+    {
+        return Ok(None);
+    }
+
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|time| time.as_nanos())
+        .unwrap_or_default();
+    let cache_key = blake3::hash(
+        format!(
+            "{}:{}:{}",
+            relative,
+            metadata.len(),
+            modified
+        )
+        .as_bytes(),
+    )
+    .to_hex()
+    .to_string();
+
+    let control = root.join(".cloud");
+    match std::fs::symlink_metadata(&control) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Ok(None),
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir(&control).map_err(|error| error.to_string())?;
+        }
+        Err(error) => return Err(error.to_string()),
+    }
+    let cache = control.join("thumbnails");
+    match std::fs::symlink_metadata(&cache) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Ok(None),
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir(&cache).map_err(|error| error.to_string())?;
+        }
+        Err(error) => return Err(error.to_string()),
+    }
+    let cache = std::fs::canonicalize(&cache).map_err(|error| error.to_string())?;
+    if !cache.starts_with(&root) {
+        return Ok(None);
+    }
+
+    let thumbnail_path = cache.join(format!("{cache_key}.png"));
+    if let Ok(cache_metadata) = std::fs::metadata(&thumbnail_path) {
+        if cache_metadata.is_file() && cache_metadata.len() <= MAX_CACHE_BYTES {
+            if let Ok(bytes) = std::fs::read(&thumbnail_path) {
+                return Ok(Some(bytes));
+            }
+        }
+    }
+
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(12_000);
+    limits.max_image_height = Some(12_000);
+    limits.max_alloc = Some(96 * 1024 * 1024);
+    let mut reader = image::ImageReader::open(&source).map_err(|error| error.to_string())?;
+    reader.limits(limits);
+    let decoded = reader.decode().map_err(|error| error.to_string())?;
+    let resized = image::imageops::thumbnail(&decoded, 360, 220);
+    let thumbnail = image::DynamicImage::ImageRgba8(resized);
+    let mut bytes = Vec::new();
+    thumbnail
+        .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > MAX_CACHE_BYTES {
+        return Ok(None);
+    }
+
+    let temporary = cache.join(format!(
+        ".{cache_key}-{}-{}.partial",
+        std::process::id(),
+        unix_time_ms()
+    ));
+    std::fs::write(&temporary, &bytes).map_err(|error| error.to_string())?;
+    if let Err(error) = std::fs::rename(&temporary, &thumbnail_path) {
+        let _ = std::fs::remove_file(&temporary);
+        if !thumbnail_path.is_file() {
+            return Err(error.to_string());
+        }
+    }
+
+    Ok(Some(bytes))
 }
 
 fn is_previewable_text(path: &str) -> bool {
