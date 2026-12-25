@@ -619,10 +619,10 @@ impl App {
                     .size(10)
                     .color(Color::from_rgb8(133, 140, 150)),
                 storage_card,
-                text("Remote sync is not connected.")
+                text("Files are available on this device.")
                     .size(10)
                     .color(Color::from_rgb8(151, 157, 166)),
-                text("Cloud Desktop · 0.3.0")
+                text(format!("Cloud · {}", env!("CARGO_PKG_VERSION")))
                     .size(10)
                     .color(Color::from_rgb8(151, 157, 166)),
             ]
@@ -818,7 +818,7 @@ impl App {
                 "●  Local library ready"
             })
             .size(10)
-            .color(Color::from_rgb8(110, 157, 126)),
+            .color(Color::from_rgb8(112, 126, 148)),
             Space::new().width(Length::Fill),
             text(&self.status)
                 .size(10)
@@ -879,7 +879,7 @@ impl App {
                     .width(Length::Fixed(105.0))
                     .color(Color::from_rgb8(116, 123, 133)),
                 text(if entry.is_directory {
-                    "—".to_owned()
+                    String::new()
                 } else {
                     format_size(entry.size_bytes)
                 })
