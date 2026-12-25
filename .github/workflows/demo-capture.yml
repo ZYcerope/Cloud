@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   capture:
@@ -100,6 +100,54 @@ jobs:
             printf '%s ' "$(basename "$video")" >> artifacts/video-metadata.txt
             ffprobe -v error -select_streams v:0 -show_entries stream=width,height,avg_frame_rate -of csv=p=0 "$video" >> artifacts/video-metadata.txt
           done
+      - name: Publish the real screenshot into README on the working branch
+        env:
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_NAME" = "main" ]; then
+            echo "Run this capture workflow from the 0.4.1 feature branch, not main."
+            exit 1
+          fi
+          mkdir -p assets/screenshots
+          cp artifacts/cloud-desktop-landscape-4k.png assets/screenshots/cloud-desktop-0.4.1.png
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          readme = Path("README.md")
+          text = readme.read_text(encoding="utf-8")
+          start = "<!-- CLOUD_DEMO_OUTPUTS_START -->"
+          end = "<!-- CLOUD_DEMO_OUTPUTS_END -->"
+          left = text.find(start)
+          right = text.find(end)
+          if left < 0 or right < left:
+              raise SystemExit("README demo output markers are missing")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          run_url = f'{os.environ["GITHUB_SERVER_URL"]}/{repo}/actions/runs/{os.environ["GITHUB_RUN_ID"]}'
+          content = f"""{start}
+          <div align="center">
+            <img src="assets/screenshots/cloud-desktop-0.4.1.png" width="100%" alt="Cloud 0.4.1 desktop captured from the running application at 3840 by 2160">
+          </div>
+
+          **Real desktop walkthroughs:** [Library tour MP4]( {run_url} ) · [Duplicate detection and library MP4]( {run_url} )
+
+          The two MP4 files are attached to the linked Actions run as the `cloud-0.4.1-demo-captures` artifact. The capture job records 3840×2160 at a 60 fps target; actual render smoothness depends on the runner.
+          {end}"""
+          text = text[:left] + content + text[right + len(end):]
+          readme.write_text(text, encoding="utf-8")
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/screenshots/cloud-desktop-0.4.1.png README.md
+          if ! git diff --cached --quiet; then
+            git commit -m "docs: publish real Cloud 0.4.1 desktop screenshot"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: cloud-0.4.1-demo-captures
