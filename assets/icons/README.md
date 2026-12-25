@@ -1,19 +1,29 @@
-# UI assets
+# Cloud icon system
 
-## Lucide SVG icons
+Cloud 0.1.4 uses original SVG artwork designed for the product. The set is intentionally colorful but restrained: blue and cyan for storage, violet for code and media, amber for favorites and archives, and coral for PDF documents. Large surfaces remain white and neutral.
 
-The bundled UI symbols are sourced from [Lucide](https://github.com/lucide-icons/lucide), an open-source SVG icon library.
+## File icons
 
-- Upstream: https://github.com/lucide-icons/lucide
-- License: ISC, with the upstream MIT notice for Feather-derived symbols.
-- Required notices: see [THIRD_PARTY_LICENSE.txt](THIRD_PARTY_LICENSE.txt).
+- `folder.svg`: blue folder with a layered front face.
+- `files.svg`: a stack of documents for unknown or generic files.
+- `document.svg` and `pdf.svg`: text documents and PDF.
+- `image.svg`, `video.svg` and `audio.svg`: media.
+- `archive.svg`: compressed archives.
+- `code.svg`: source and structured data.
+- `spreadsheet.svg` and `presentation.svg`: office files.
+- `cloud.svg`: the desktop product mark.
 
-Cloud keeps the SVG paths local so desktop UI does not need a network connection to draw icons. Bundled symbols include cloud, files, folder, file-text, file-image, clock, star, search, upload, folder-plus, share-2 and lock-keyhole. Keep their stroke style consistent (24×24 viewBox, 2px stroke, rounded line caps/joins) when adding more symbols.
+## Design rules
+
+- SVG only; no raster icon dependencies and no network lookups.
+- 32 by 32 view boxes for file symbols and 24 by 24 for compact navigation symbols.
+- Category colors are applied inside each SVG, so they remain visible at small sizes.
+- Keep the surrounding interface white, quiet and readable.
+- Avoid green status decoration, neon colors, large gradients on surfaces and decorative icon containers.
 
 ## Typography
 
-The desktop requests the **Inter** system font and falls back to the platform sans-serif if Inter is not installed. The project does not bundle font binaries.
+The desktop requests the **Inter** system font and falls back to the platform sans-serif if Inter is not installed.
 
 - Upstream: https://github.com/rsms/inter
 - License: SIL Open Font License 1.1.
-- Install Inter at the operating-system level to get the same typography on every device.

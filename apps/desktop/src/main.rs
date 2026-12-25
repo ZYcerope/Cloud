@@ -1,8 +1,9 @@
 use std::{
     env,
     path::{Component, Path, PathBuf},
+    future::Future,
     pin::Pin,
-    sync::Arc,
+    sync::{Arc, OnceLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -19,7 +20,52 @@ use iced::{
 };
 use rfd::AsyncFileDialog;
 
+static BACKGROUND_RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+
+fn background_runtime() -> &'static tokio::runtime::Runtime {
+    BACKGROUND_RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .max_blocking_threads(4)
+            .thread_name("cloud-background")
+            .enable_all()
+            .build()
+            .expect("Cloud background runtime")
+    })
+}
+
+fn spawn_blocking<F, R>(operation: F) -> tokio::task::JoinHandle<R>
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    background_runtime().spawn_blocking(operation)
+}
+
+fn perform_on_background<F, T>(
+    future: F,
+    mapper: fn(Result<T, String>) -> Message,
+) -> Task<Message>
+where
+    F: Future<Output = Result<T, String>> + Send + 'static,
+    T: Send + 'static,
+{
+    let (sender, receiver) = iced::futures::channel::oneshot::channel();
+    background_runtime().spawn(async move {
+        let _ = sender.send(future.await);
+    });
+    Task::perform(
+        async move {
+            receiver
+                .await
+                .unwrap_or_else(|_| Err(String::from("Background service stopped unexpectedly.")))
+        },
+        mapper,
+    )
+}
+
 fn main() -> iced::Result {
+    background_runtime();
     iced::application(App::boot, App::update, App::view)
         .title(|_: &App| String::from("Cloud"))
         .window_size((1360.0, 860.0))
@@ -215,7 +261,7 @@ impl App {
                     if !entry.is_directory && let Some(catalog) = self.catalog.clone() {
                             return Task::perform(
                                 async move {
-                                    tokio::task::spawn_blocking(move || {
+                                    spawn_blocking(move || {
                                         catalog
                                             .record_recent(&path, unix_time_ms())
                                             .map_err(|error| error.to_string())
@@ -246,7 +292,7 @@ impl App {
                 self.loading = true;
                 Task::perform(
                     async move {
-                        tokio::task::spawn_blocking(move || {
+                        spawn_blocking(move || {
                             let now = unix_time_ms();
                             for change in batch.changes {
                                 match change {
@@ -302,7 +348,7 @@ impl App {
                 let section = self.section;
                 Task::perform(
                     async move {
-                        tokio::task::spawn_blocking(move || {
+                        spawn_blocking(move || {
                             catalog
                                 .set_starred(&path, starred)
                                 .map_err(|error| error.to_string())?;
@@ -374,7 +420,7 @@ impl App {
                 self.loading = true;
                 let root = self.vault_root.clone();
                 let directory = self.current_dir.clone();
-                Task::perform(import_files(root, directory, files), Message::ImportFinished)
+                perform_on_background(import_files(root, directory, files), Message::ImportFinished)
             }
             Message::FilesPicked(_) => Task::none(),
             Message::ImportFinished(result) => {
@@ -408,7 +454,7 @@ impl App {
                 self.loading = true;
                 let root = self.vault_root.clone();
                 let destination = self.current_dir.join(name);
-                Task::perform(
+                perform_on_background(
                     async move {
                         let vault = LocalVault::open(root)
                             .await
@@ -443,7 +489,7 @@ impl App {
                 let old_catalog_path = normalize_path(&source_path);
                 let new_catalog_path = normalize_path(&destination);
                 self.loading = true;
-                Task::perform(
+                perform_on_background(
                     async move {
                         let vault = LocalVault::open(root)
                             .await
@@ -453,7 +499,7 @@ impl App {
                             .await
                             .map_err(|error| error.to_string())?;
                         if let Some(catalog) = catalog {
-                            tokio::task::spawn_blocking(move || {
+                            spawn_blocking(move || {
                                 catalog
                                     .rename_prefix(&old_catalog_path, &new_catalog_path)
                                     .map_err(|error| error.to_string())
@@ -482,14 +528,14 @@ impl App {
                 let journal_path = normalize_path(Path::new(&path));
                 self.confirm_delete = false;
                 self.loading = true;
-                Task::perform(
+                perform_on_background(
                     async move {
                         let vault = LocalVault::open(&root)
                             .await
                             .map_err(|error| error.to_string())?;
                         vault.remove(&path).await.map_err(|error| error.to_string())?;
                         if let Some(catalog) = catalog {
-                            tokio::task::spawn_blocking(move || {
+                            spawn_blocking(move || {
                                 catalog
                                     .record_remove(&journal_path, unix_time_ms())
                                     .map_err(|error| error.to_string())
@@ -535,9 +581,14 @@ impl App {
 
     fn sidebar(&self) -> Element<'_, Message> {
         let nav_button = |label: &'static str, icon_path: &'static str, section: Section, active: bool| {
+            let icon_color = match section {
+                Section::AllFiles => Color::from_rgb8(70, 139, 244),
+                Section::Recents => Color::from_rgb8(127, 104, 232),
+                Section::Favorites => Color::from_rgb8(231, 157, 55),
+            };
             button(
                 row![
-                    icon(icon_path, 16.0, Color::from_rgb8(111, 119, 131)),
+                    icon(icon_path, 18.0, icon_color),
                     text(label).size(13),
                 ]
                 .align_y(Alignment::Center)
@@ -575,13 +626,9 @@ impl App {
         container(
             column![
                 row![
-                    container(icon("assets/icons/cloud.svg", 22.0, Color::WHITE))
-                        .padding([7, 11])
-                        .style(|_| {
-                            container::Style::default()
-                                .background(Color::from_rgb8(0, 122, 255))
-                                .border(Border::default().rounded(10.0))
-                        }),
+                    container(icon("assets/icons/cloud.svg", 32.0, Color::WHITE))
+                        .padding([1, 1])
+                        .style(|_| container::Style::default()),
                     column![
                         text("Cloud").size(21).color(Color::from_rgb8(25, 30, 38)),
                         text("PERSONAL DRIVE")
@@ -863,7 +910,7 @@ impl App {
 
         let row_button = button(
             row![
-                icon(icon_path, 19.0, Color::from_rgb8(66, 132, 228)),
+                icon(icon_path, 23.0, Color::WHITE),
                 column![
                     text(entry.name.clone())
                         .size(13)
@@ -1066,7 +1113,7 @@ fn watch_vault_stream(
                 )),
             },
             WatchStreamState::Retry(root) => {
-                tokio::time::sleep(Duration::from_secs(5)).await;
+                futures_timer::Delay::new(Duration::from_secs(5)).await;
                 Some((
                     Message::WatcherFailed(String::from("retrying watcher startup")),
                     WatchStreamState::Start(root),
@@ -1096,7 +1143,7 @@ async fn load_catalog(
     section: Section,
     scan: bool,
 ) -> Result<LoadedData, String> {
-    tokio::task::spawn_blocking(move || {
+    spawn_blocking(move || {
         load_catalog_sync(&catalog, &root, &directory, &search, section, scan)
     })
     .await
@@ -1275,47 +1322,67 @@ fn file_icon_path(name: &str, is_directory: bool) -> &'static str {
     if is_directory {
         return "assets/icons/folder.svg";
     }
-
-    match Path::new(name)
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "pdf" | "doc" | "docx" | "txt" | "md" | "csv" | "xls" | "xlsx" => {
-            "assets/icons/files.svg"
-        }
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => "assets/icons/file-image.svg",
-        "mp4" | "mov" | "mkv" | "mp3" | "wav" | "flac" => "assets/icons/files.svg",
+    match Path::new(name).extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
+        "pdf" => "assets/icons/pdf.svg",
+        "doc" | "docx" | "odt" | "rtf" | "txt" | "md" => "assets/icons/document.svg",
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "heic" | "avif" => "assets/icons/image.svg",
+        "mp4" | "mov" | "mkv" | "webm" | "avi" => "assets/icons/video.svg",
+        "mp3" | "wav" | "flac" | "m4a" | "aac" | "ogg" => "assets/icons/audio.svg",
+        "zip" | "7z" | "rar" | "tar" | "gz" | "bz2" | "xz" => "assets/icons/archive.svg",
+        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "go" | "json" | "toml" | "yaml" | "yml" | "html" | "css" | "sh" | "sql" | "java" | "c" | "cpp" | "h" => "assets/icons/code.svg",
+        "csv" | "xls" | "xlsx" | "ods" => "assets/icons/spreadsheet.svg",
+        "ppt" | "pptx" | "key" => "assets/icons/presentation.svg",
         _ => "assets/icons/files.svg",
     }
 }
 
 fn file_type_label(name: &str) -> &'static str {
-    match Path::new(name)
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .as_str()
-    {
+    match Path::new(name).extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
         "pdf" => "PDF document",
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => "Image",
-        "mp4" | "mov" | "mkv" => "Video",
-        "mp3" | "wav" | "flac" => "Audio",
-        "zip" | "7z" | "rar" | "tar" | "gz" => "Archive",
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "heic" | "avif" => "Image",
+        "mp4" | "mov" | "mkv" | "webm" | "avi" => "Video",
+        "mp3" | "wav" | "flac" | "m4a" | "aac" | "ogg" => "Audio",
+        "zip" | "7z" | "rar" | "tar" | "gz" | "bz2" | "xz" => "Archive",
         "rs" => "Rust source",
         "py" => "Python source",
-        "js" | "ts" => "JavaScript / TypeScript",
+        "js" | "ts" | "tsx" | "jsx" => "JavaScript / TypeScript",
         "go" => "Go source",
-        "csv" => "CSV spreadsheet",
-        "xls" | "xlsx" => "Spreadsheet",
-        "md" => "Markdown",
-        "txt" => "Text document",
-        "doc" | "docx" => "Word document",
+        "java" => "Java source",
+        "c" | "cpp" | "h" => "C/C++ source",
+        "sql" => "SQL file",
+        "yaml" | "yml" => "YAML file",
+        "toml" => "TOML file",
         "json" => "JSON file",
+        "csv" => "CSV spreadsheet",
+        "xls" | "xlsx" | "ods" => "Spreadsheet",
+        "ppt" | "pptx" | "key" => "Presentation",
+        "md" => "Markdown",
+        "txt" | "rtf" | "odt" => "Text document",
+        "doc" | "docx" => "Word document",
         _ => "File",
+    }
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::file_icon_path;
+
+    #[test]
+    fn common_file_types_have_distinct_color_icons() {
+        assert_eq!(file_icon_path("Quarterly.PDF", false), "assets/icons/pdf.svg");
+        assert_eq!(file_icon_path("portrait.HEIC", false), "assets/icons/image.svg");
+        assert_eq!(file_icon_path("launch.MP4", false), "assets/icons/video.svg");
+        assert_eq!(file_icon_path("theme.FLAC", false), "assets/icons/audio.svg");
+        assert_eq!(file_icon_path("backup.ZIP", false), "assets/icons/archive.svg");
+        assert_eq!(file_icon_path("main.RS", false), "assets/icons/code.svg");
+        assert_eq!(file_icon_path("budget.XLSX", false), "assets/icons/spreadsheet.svg");
+        assert_eq!(file_icon_path("slides.PPTX", false), "assets/icons/presentation.svg");
+    }
+
+    #[test]
+    fn folders_and_unknown_files_have_safe_fallbacks() {
+        assert_eq!(file_icon_path("Photos", true), "assets/icons/folder.svg");
+        assert_eq!(file_icon_path("data.unknown", false), "assets/icons/files.svg");
     }
 }
 

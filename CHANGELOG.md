@@ -3,6 +3,8 @@
 ## [0.1.4] - Unreleased
 
 ### Added
+- Added an original color icon family for the app mark, folders, documents, PDF, image, video, audio, archives, source code, spreadsheets and presentations.
+- Added icon mapping tests for common file extensions and safe unknown-file fallback.
 - Added a bounded streaming FastCDC 2020 chunking API with per chunk BLAKE3 descriptors.
 - Added deterministic chunk boundary, contiguous offset, digest and invalid configuration tests.
 - Added an explicit target architecture for accounts, devices, storage spaces, immutable revisions, encrypted object storage and sharing.
@@ -10,6 +12,9 @@
 - Added measurable performance budgets and a documented reference workload.
 
 ### Improved
+- Added a bounded Tokio background runtime for blocking catalog and file operations launched from the Iced UI executor; watcher retry delay now uses a runtime-independent future timer.
+- Routed vault file operations through the bounded Tokio runtime to prevent missing-reactor crashes in the desktop application.
+- Updated the white sidebar with a colorful cloud mark and subtle category colors for navigation.
 - Aligned workspace package versions to 0.1.4.
 - Corrected the desktop version label to use the package version.
 - Verified thumbnail cache keys against source bytes before reusing a cached preview.

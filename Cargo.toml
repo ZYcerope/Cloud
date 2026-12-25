@@ -25,6 +25,7 @@ repository = "https://github.com/ZYcerope/Cloud"
 axum = "=0.8.9"
 blake3 = "=1.8.9"
 fastcdc = "=5.0.0"
+futures-timer = "=3.0.4"
 chacha20poly1305 = "=0.11.0"
 cloud-catalog = { path = "crates/cloud-catalog", version = "0.1.4" }
 cloud-protocol = { path = "crates/cloud-protocol", version = "0.1.4" }

@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/brand/cloud-mark.svg" width="88" height="88" alt="Cloud">
+  <img src="assets/brand/cloudmark.svg" width="88" height="88" alt="Cloud">
   <h1>Cloud</h1>
   <p><strong>A calm, fast home for your files.</strong></p>
   <p>Rust desktop · Local first · Fast file library · Clean white interface</p>
@@ -20,7 +20,7 @@ The distinction matters: a local file appearing in the library is not evidence t
 
 ## Product principles
 
-- **Quiet interface:** white surfaces, restrained gray text, one clear blue action color, no green status decoration, no gradients or noisy cards.
+- **Quiet interface:** white surfaces, restrained gray text, one clear blue action color, no green status decoration, no decorative surface gradients or noisy cards. File icons use restrained blue, violet, amber and coral gradients to make file types recognizable.
 - **Local first:** files remain available on the device when offline.
 - **Correctness before speed claims:** watcher events are hints; reconciliation and content hashes detect missed changes.
 - **Bounded work:** file reads, chunk buffers, queues, previews and retry loops have explicit limits.
@@ -53,6 +53,8 @@ The distinction matters: a local file appearing in the library is not evidence t
 | Linux virtual drive and mobile clients | Not implemented |
 
 ## Visual direction
+
+The icon system uses original, color-coded vector artwork for folders, documents, PDF, images, video, audio, archives, code, spreadsheets and presentations. The app mark uses a layered blue and violet cloud with a file card. Icons remain crisp SVG assets and require no network requests at runtime.
 
 The target is a familiar file browser: a steady sidebar, clear breadcrumb path, compact toolbar, readable file rows, subtle dividers and restrained typography. Blue is reserved for primary actions and selection. Status is conveyed with neutral text and icons rather than decorative green badges.
 

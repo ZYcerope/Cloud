@@ -12,5 +12,6 @@ cloud-catalog.workspace = true
 cloud-storage = { path = "../../crates/cloud-storage" }
 cloud-watcher.workspace = true
 iced.workspace = true
+futures-timer.workspace = true
 rfd.workspace = true
 tokio.workspace = true
