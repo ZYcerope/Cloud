@@ -10,10 +10,12 @@ No claim that Cloud is faster than iCloud, Windows Explorer or another file mana
 
 | Choice | Rationale | Trade-off |
 |---|---|---|
-| Tokio async I/O | Non-blocking file and network operations | Async task overhead must be bounded |
+| Tokio async filesystem I/O | Keeps storage operations off the immediate UI update path | Async task overhead must be bounded |
 | 1 MiB checksum buffer | Keeps whole-file hashing memory constant | May not be optimal for every storage device |
-| 8 MiB initial chunk | Tuning baseline for large transfers | Needs measurement across networks |
+| 8 MiB initial transfer chunk | Tuning baseline for large transfers | Needs measurement across networks |
+| 2,000-entry directory snapshot limit | Bounds metadata allocations and layout work per view | Large folders need paging/virtualization |
 | Bounded MPSC queue | Backpressure protects memory | Producers wait when workers are saturated |
+| Streaming import | Avoids loading complete files into memory | Throughput depends on storage and copy buffer |
 | BLAKE3 | Fast integrity digest with streaming API | Digest is not encryption |
 | Thin LTO | Release optimization without maximum link-time cost | Longer release builds |
 | Single codegen unit | Enables whole-crate optimization | Slower compilation |
@@ -27,11 +29,12 @@ Do not compare a warm page-cache read against a cold physical read. Do not publi
 ## Required benchmark groups
 
 1. Small-file enumeration (1k / 10k / 100k entries).
-2. Sequential read and write (1 GiB / 10 GiB test data).
-3. Concurrent independent streams (1 / 2 / 4 / 8 workers).
-4. Hash throughput for BLAKE3 versus baseline.
-5. Memory stability under long-running transfers.
-6. UI frame pacing during indexing and background transfer.
+2. Directory rendering (100 / 1k / 2k visible items).
+3. Sequential streamed import and read (1 GiB / 10 GiB test data).
+4. Concurrent independent streams (1 / 2 / 4 / 8 workers).
+5. Hash throughput for BLAKE3 versus baseline.
+6. Memory stability under long-running transfers.
+7. UI frame pacing during directory enumeration and background transfer.
 
 ## Memory budget
 
@@ -40,6 +43,8 @@ The transfer engine should use a bounded number of chunk buffers. A useful upper
 `in_flight_chunks × chunk_size + hash_buffers + metadata_cache + runtime_overhead`
 
 For example, four 8 MiB chunks reserve roughly 32 MiB before the rest of the process. Concurrency must be configured, not inferred from file count.
+
+The desktop directory snapshot is capped at 2,000 metadata records. File contents are not read to render a list row. This limit is a first safety bound, not a substitute for a virtualized list when very large folders become a supported workload.
 
 ## Tooling
 
