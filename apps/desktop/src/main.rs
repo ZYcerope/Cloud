@@ -507,17 +507,30 @@ impl App {
     fn sidebar(&self) -> Element<'_, Message> {
         let nav_button = |label: &'static str,
                           symbol: &'static str,
-                          tint: Color,
                           tile: Color,
                           section: Section,
                           active: bool| {
-            let icon = container(text(symbol).size(16).color(tint))
-                .padding(7)
-                .style(move |_| {
-                    container::Style::default()
-                        .background(tile)
-                        .border(Border::default().rounded(10.0))
-                });
+            let artwork = match symbol {
+                "▦" => r##"<rect x="4" y="4" width="7" height="7" rx="2" fill="url(#blue)"/><rect x="13" y="4" width="7" height="7" rx="2" fill="#6DCBFF"/><rect x="4" y="13" width="7" height="7" rx="2" fill="#79D7C4"/><rect x="13" y="13" width="7" height="7" rx="2" fill="#8A7CF6"/>"##,
+                "◷" => r##"<circle cx="12" cy="12" r="8.5" fill="#FFFFFF" stroke="url(#blue)" stroke-width="2.5"/><path d="M12 7v5l3.5 2" fill="none" stroke="#ECA64B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="1.3" fill="#ECA64B"/>"##,
+                "★" => r##"<path d="m12 2.9 2.75 5.57 6.15.9-4.45 4.34 1.05 6.13L12 16.95l-5.5 2.89 1.05-6.13L3.1 9.37l6.15-.9L12 2.9Z" fill="url(#gold)" stroke="#E8A43C" stroke-width=".7" stroke-linejoin="round"/><path d="m9.1 8.9 1.65-3.2" stroke="#FFF4CE" stroke-width="1.2" stroke-linecap="round"/>"##,
+                "▤" => r##"<path d="M7 7h10.5l-.8 13H7.8L7 7Z" fill="url(#rose)" stroke="#D95F77" stroke-width="1.2" stroke-linejoin="round"/><path d="M5.3 6h13.4M9 4.3h6" fill="none" stroke="#EF8798" stroke-width="2" stroke-linecap="round"/><path d="M10 10v6M14 10v6" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round"/><path d="M7.9 8.4h8.3" stroke="#FFDDE3" stroke-width="1" stroke-linecap="round"/>"##,
+                _ => r##"<circle cx="12" cy="12" r="8" fill="#FFFFFF" stroke="#8BA6C8" stroke-width="2"/>"##,
+            };
+            let icon_svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><defs><linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#54C8FF"/><stop offset="1" stop-color="#3978F6"/></linearGradient><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE17B"/><stop offset="1" stop-color="#F1A33C"/></linearGradient><linearGradient id="rose" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFB3BF"/><stop offset="1" stop-color="#E96982"/></linearGradient></defs>{artwork}</svg>"##
+            );
+            let icon = container(
+                iced::widget::svg(iced::widget::svg::Handle::from_memory(icon_svg.into_bytes()))
+                    .width(Length::Fixed(21.0))
+                    .height(Length::Fixed(21.0)),
+            )
+            .padding(7)
+            .style(move |_| {
+                container::Style::default()
+                    .background(tile)
+                    .border(Border::default().rounded(10.0))
+            });
 
             button(
                 row![
@@ -601,7 +614,6 @@ impl App {
                 nav_button(
                     "All Files",
                     "▦",
-                    Color::from_rgb8(37, 119, 230),
                     Color::from_rgb8(231, 242, 255),
                     Section::AllFiles,
                     self.section == Section::AllFiles,
@@ -609,7 +621,6 @@ impl App {
                 nav_button(
                     "Recents",
                     "◷",
-                    Color::from_rgb8(210, 127, 36),
                     Color::from_rgb8(255, 244, 224),
                     Section::Recents,
                     self.section == Section::Recents,
@@ -617,7 +628,6 @@ impl App {
                 nav_button(
                     "Favorites",
                     "★",
-                    Color::from_rgb8(206, 148, 28),
                     Color::from_rgb8(255, 247, 220),
                     Section::Favorites,
                     self.section == Section::Favorites,
@@ -625,7 +635,6 @@ impl App {
                 nav_button(
                     "Recently Deleted",
                     "▤",
-                    Color::from_rgb8(218, 82, 101),
                     Color::from_rgb8(255, 235, 239),
                     Section::Trash,
                     self.section == Section::Trash,
