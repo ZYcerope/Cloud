@@ -97,10 +97,7 @@ impl LocalVault {
         Ok(canonical)
     }
 
-    async fn checked_directory(
-        &self,
-        relative: impl AsRef<Path>,
-    ) -> Result<PathBuf, StorageError> {
+    async fn checked_directory(&self, relative: impl AsRef<Path>) -> Result<PathBuf, StorageError> {
         let relative = relative.as_ref();
         let candidate = if relative.as_os_str().is_empty() {
             self.root.clone()
@@ -181,10 +178,7 @@ impl LocalVault {
     }
 
     /// Creates a single directory inside an existing vault directory.
-    pub async fn create_directory(
-        &self,
-        relative: impl AsRef<Path>,
-    ) -> Result<(), StorageError> {
+    pub async fn create_directory(&self, relative: impl AsRef<Path>) -> Result<(), StorageError> {
         let destination = self.resolve_relative(relative)?;
         let parent = self.checked_parent(&destination).await?;
         let name = destination.file_name().ok_or(StorageError::UnsafePath)?;
@@ -248,10 +242,7 @@ impl LocalVault {
     ///
     /// The original relative path is stored in a sidecar file and the item is moved
     /// atomically on the same filesystem. Symlinks are rejected rather than followed.
-    pub async fn move_to_trash(
-        &self,
-        relative: impl AsRef<Path>,
-    ) -> Result<String, StorageError> {
+    pub async fn move_to_trash(&self, relative: impl AsRef<Path>) -> Result<String, StorageError> {
         let relative = relative.as_ref();
         let original_path = relative
             .to_str()
@@ -311,7 +302,10 @@ impl LocalVault {
                 continue;
             }
 
-            let Some(name) = original.file_name().map(|value| value.to_string_lossy().into_owned()) else {
+            let Some(name) = original
+                .file_name()
+                .map(|value| value.to_string_lossy().into_owned())
+            else {
                 continue;
             };
             let metadata = entry.metadata().await?;
@@ -327,7 +321,11 @@ impl LocalVault {
                 name,
                 original_path,
                 is_directory: file_type.is_dir(),
-                size_bytes: if file_type.is_file() { metadata.len() } else { 0 },
+                size_bytes: if file_type.is_file() {
+                    metadata.len()
+                } else {
+                    0
+                },
                 modified_unix_ms,
             });
         }
@@ -442,8 +440,13 @@ impl LocalVault {
         }
 
         let mut input = fs::File::open(source).await?;
-        self.write_stream(destination.strip_prefix(&self.root).map_err(|_| StorageError::OutsideVault)?, &mut input)
-            .await
+        self.write_stream(
+            destination
+                .strip_prefix(&self.root)
+                .map_err(|_| StorageError::OutsideVault)?,
+            &mut input,
+        )
+        .await
     }
 
     /// Stream into a bounded Tokio buffer and rename the completed file into place.
@@ -572,8 +575,14 @@ mod tests {
         let vault = LocalVault::open(directory.path())
             .await
             .expect("vault opens");
-        vault.create_directory("Zulu").await.expect("folder created");
-        vault.write_atomic("alpha.txt", b"x").await.expect("file created");
+        vault
+            .create_directory("Zulu")
+            .await
+            .expect("folder created");
+        vault
+            .write_atomic("alpha.txt", b"x")
+            .await
+            .expect("file created");
 
         let listing = vault.list_directory("").await.expect("listing succeeds");
         assert_eq!(listing.entries.len(), 2);
@@ -587,10 +596,23 @@ mod tests {
         let vault = LocalVault::open(directory.path())
             .await
             .expect("vault opens");
-        vault.create_directory("Drafts").await.expect("folder created");
-        vault.rename("Drafts", "Archive").await.expect("folder renamed");
+        vault
+            .create_directory("Drafts")
+            .await
+            .expect("folder created");
+        vault
+            .rename("Drafts", "Archive")
+            .await
+            .expect("folder renamed");
         vault.remove("Archive").await.expect("empty folder removed");
-        assert!(vault.list_directory("").await.expect("listing succeeds").entries.is_empty());
+        assert!(
+            vault
+                .list_directory("")
+                .await
+                .expect("listing succeeds")
+                .entries
+                .is_empty()
+        );
     }
 
     #[tokio::test]
@@ -598,21 +620,42 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary directory");
         let source_dir = tempfile::tempdir().expect("source directory");
         let source = source_dir.path().join("source.txt");
-        tokio::fs::write(&source, b"new").await.expect("source written");
-        let vault = LocalVault::open(directory.path()).await.expect("vault opens");
-        vault.write_atomic("existing.txt", b"old").await.expect("target created");
+        tokio::fs::write(&source, b"new")
+            .await
+            .expect("source written");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        vault
+            .write_atomic("existing.txt", b"old")
+            .await
+            .expect("target created");
 
-        let error = vault.import_file(source, "existing.txt").await.expect_err("overwrite is blocked");
+        let error = vault
+            .import_file(source, "existing.txt")
+            .await
+            .expect_err("overwrite is blocked");
         assert!(matches!(error, StorageError::AlreadyExists));
-        assert_eq!(vault.read("existing.txt").await.expect("old file remains"), b"old");
+        assert_eq!(
+            vault.read("existing.txt").await.expect("old file remains"),
+            b"old"
+        );
     }
 
     #[tokio::test]
     async fn trash_can_be_listed_and_restored_without_overwriting() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let vault = LocalVault::open(directory.path()).await.expect("vault opens");
-        vault.create_directory("Projects").await.expect("folder created");
-        vault.write_atomic("Projects/plan.md", b"important").await.expect("file created");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        vault
+            .create_directory("Projects")
+            .await
+            .expect("folder created");
+        vault
+            .write_atomic("Projects/plan.md", b"important")
+            .await
+            .expect("file created");
 
         let id = vault
             .move_to_trash("Projects/plan.md")
@@ -623,10 +666,7 @@ mod tests {
         assert_eq!(entries[0].id, id);
         assert_eq!(entries[0].original_path, "Projects/plan.md");
 
-        vault
-            .restore_from_trash(&id)
-            .await
-            .expect("item restores");
+        vault.restore_from_trash(&id).await.expect("item restores");
         assert_eq!(
             vault.read("Projects/plan.md").await.expect("file restored"),
             b"important"
@@ -637,30 +677,64 @@ mod tests {
     #[tokio::test]
     async fn trash_restore_refuses_to_overwrite_an_existing_item() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let vault = LocalVault::open(directory.path()).await.expect("vault opens");
-        vault.write_atomic("note.txt", b"before").await.expect("file created");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        vault
+            .write_atomic("note.txt", b"before")
+            .await
+            .expect("file created");
         let id = vault.move_to_trash("note.txt").await.expect("item trashed");
-        vault.write_atomic("note.txt", b"new").await.expect("replacement created");
+        vault
+            .write_atomic("note.txt", b"new")
+            .await
+            .expect("replacement created");
 
         assert!(matches!(
             vault.restore_from_trash(&id).await,
             Err(StorageError::AlreadyExists)
         ));
-        assert_eq!(vault.read("note.txt").await.expect("replacement survives"), b"new");
-        assert_eq!(vault.list_trash().await.expect("trash still lists").len(), 1);
+        assert_eq!(
+            vault.read("note.txt").await.expect("replacement survives"),
+            b"new"
+        );
+        assert_eq!(
+            vault.list_trash().await.expect("trash still lists").len(),
+            1
+        );
     }
 
     #[tokio::test]
     async fn trash_permanent_delete_preserves_non_empty_directory_safety() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let vault = LocalVault::open(directory.path()).await.expect("vault opens");
-        vault.create_directory("Archive").await.expect("folder created");
-        vault.write_atomic("Archive/keep.txt", b"keep").await.expect("file created");
-        let id = vault.move_to_trash("Archive").await.expect("folder trashed");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        vault
+            .create_directory("Archive")
+            .await
+            .expect("folder created");
+        vault
+            .write_atomic("Archive/keep.txt", b"keep")
+            .await
+            .expect("file created");
+        let id = vault
+            .move_to_trash("Archive")
+            .await
+            .expect("folder trashed");
 
         assert!(vault.remove_from_trash(&id).await.is_err());
-        vault.restore_from_trash(&id).await.expect("folder can be restored");
-        assert_eq!(vault.read("Archive/keep.txt").await.expect("child survives"), b"keep");
+        vault
+            .restore_from_trash(&id)
+            .await
+            .expect("folder can be restored");
+        assert_eq!(
+            vault
+                .read("Archive/keep.txt")
+                .await
+                .expect("child survives"),
+            b"keep"
+        );
     }
 
     #[tokio::test]
