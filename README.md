@@ -24,7 +24,7 @@ Cloud remains a **local-first drive, not yet a hosted multi-device cloud service
 
 - **Local-first:** imported files are available on the device without a network connection.
 - **Persistent metadata:** file index, favorites and recent-activity history are stored in SQLite.
-- **Bounded work:** directory snapshots have a 2,000-entry limit; scans and database operations run on a blocking worker.
+- **Bounded work:** directory snapshots have a 2,000-entry limit; scans and database operations run on a blocking worker; image sources, dimensions and thumbnail-cache entries are capped.
 - **Streaming I/O:** imports do not load entire file contents into memory.
 - **Backpressure:** synchronization primitives use bounded queues.
 - **Path safety:** relative paths are validated, symlinks are skipped during indexing, and destructive operations avoid recursive folder deletion.
@@ -56,7 +56,7 @@ Cloud remains a **local-first drive, not yet a hosted multi-device cloud service
 | Bounded sync command queue | Implemented |
 | Health/status HTTP service | Implemented |
 | Native filesystem watcher and incremental reconciliation | Planned |
-| Image/video thumbnail generation and disk cache | Planned |
+| Image/video image thumbnail generation and cache | Planned |
 | Durable local change journal | Planned |
 | Account authentication and device enrollment | Planned |
 | Remote object storage and resumable transfers | Planned |
