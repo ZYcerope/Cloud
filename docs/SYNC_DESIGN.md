@@ -1,6 +1,6 @@
 # Cloud synchronization design
 
-This document defines the multi-device behavior and safety invariants for Cloud. The current 0.1.3 implementation provides the local watcher, transactional change journal, bounded dispatch queue and cryptographic primitives. It does not provide the remote service or transfer worker.
+This document defines the multi-device behavior and safety invariants for Cloud. The current 0.1.4 implementation provides the local watcher, transactional change journal, bounded dispatch queue, FastCDC 2020 chunk-boundary discovery, per-chunk BLAKE3 digests and authenticated-encryption primitives. It does not provide the remote service or transfer worker.
 
 ## Product behavior
 
@@ -72,9 +72,9 @@ Do not derive object-store keys from file names or user-provided paths. The serv
 ### Upload
 1. Resolve the base remote revision and ensure it still matches the last observed revision.
 2. Read the local source through a bounded buffer.
-3. Generate a per-revision DEK, split content into bounded plaintext chunks and encrypt each chunk independently with XChaCha20-Poly1305.
+3. Generate a per-revision DEK, split content into deterministic content-defined chunks using the versioned FastCDC parameters and encrypt each chunk independently with XChaCha20-Poly1305.
 4. Bind account, item, revision and chunk index as AEAD associated data.
-5. Compute a digest over ciphertext for transport integrity; keep plaintext content digest client-side if the privacy design requires it.
+5. Compute a BLAKE3 digest over each ciphertext chunk for transport integrity; keep plaintext content digest client-side if the privacy design requires it.
 6. Ask the service for a resumable upload session and missing chunk ranges.
 7. Send only missing chunks through a bounded in-flight window.
 8. Verify every chunk and commit an immutable revision manifest.
@@ -132,7 +132,7 @@ Each device receives an opaque device ID and a revocable device credential. A lo
 
 ## End-to-end encryption
 
-The current library provides XChaCha20-Poly1305 chunk AEAD and DEK wrapping primitives. Before an E2EE claim:
+The current library provides FastCDC 2020 streaming chunk boundaries, per-chunk BLAKE3 digests, XChaCha20-Poly1305 chunk AEAD and DEK wrapping primitives. Before an E2EE claim:
 - define account root key and device key hierarchy;
 - define authenticated device-to-device key envelope exchange;
 - define recovery/recovery-key rotation and lost-device revocation;
