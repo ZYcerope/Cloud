@@ -1,6 +1,7 @@
 use std::{
     env,
     path::{Component, Path, PathBuf},
+    pin::Pin,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -19,9 +20,9 @@ use rfd::AsyncFileDialog;
 
 fn main() -> iced::Result {
     iced::application(App::boot, App::update, App::view)
-        .title(|_| String::from("Cloud"))
+        .title(|_: &App| String::from("Cloud"))
         .window_size((1360.0, 860.0))
-        .theme(|_| Theme::Light)
+        .theme(|_: &App| Theme::Light)
         .subscription(App::subscription)
         .default_font(iced::Font::with_name("Inter"))
         .run()
@@ -1042,10 +1043,12 @@ enum WatchStreamState {
     Active(PathBuf, VaultWatcher, WatchReceiver),
 }
 
-fn watch_vault_stream(root: &PathBuf) -> impl iced::futures::Stream<Item = Message> + Send + 'static {
+fn watch_vault_stream(
+    root: &PathBuf,
+) -> Pin<Box<dyn iced::futures::Stream<Item = Message> + Send + 'static>> {
     use iced::futures::stream;
 
-    stream::unfold(WatchStreamState::Start(root.clone()), |state| async move {
+    Box::pin(stream::unfold(WatchStreamState::Start(root.clone()), |state| async move {
         match state {
             WatchStreamState::Start(root) => match VaultWatcher::watch(&root, 512) {
                 Ok((watcher, mut receiver)) => match receiver.recv_batch().await {
@@ -1083,7 +1086,7 @@ fn watch_vault_stream(root: &PathBuf) -> impl iced::futures::Stream<Item = Messa
                 }
             }
         }
-    })
+    }))
 }
 
 async fn load_catalog(
