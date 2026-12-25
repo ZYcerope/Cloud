@@ -1,0 +1,58 @@
+name: Build desktop artifacts
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: \${{ matrix.os }} / \${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            suffix: linux-x86_64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            suffix: macos-arm64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            suffix: windows-x86_64
+    runs-on: \${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.101.0
+          targets: \${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build desktop and service
+        run: cargo build --release --target \${{ matrix.target }} -p cloud-desktop -p cloud-server
+      - name: Stage Unix binaries
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/\${{ matrix.target }}/release/cloud-desktop dist/
+          cp target/\${{ matrix.target }}/release/cloud-server dist/
+          tar -czf cloud-\${{ matrix.suffix }}.tar.gz -C dist .
+      - name: Stage Windows binaries
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/\${{ matrix.target }}/release/cloud-desktop.exe dist/
+          Copy-Item target/\${{ matrix.target }}/release/cloud-server.exe dist/
+          Compress-Archive -Path dist/* -DestinationPath cloud-\${{ matrix.suffix }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloud-\${{ matrix.suffix }}
+          path: cloud-\${{ matrix.suffix }}.*
+          if-no-files-found: error

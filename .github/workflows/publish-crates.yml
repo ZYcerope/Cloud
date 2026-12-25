@@ -1,0 +1,31 @@
+name: Publish Rust crates
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.101.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Check registry token
+        env:
+          TOKEN: \${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: test -n "$TOKEN"
+      - name: Publish workspace crates in dependency order
+        env:
+          CARGO_REGISTRY_TOKEN: \${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          cargo publish -p cloud-core --token "$CARGO_REGISTRY_TOKEN"
+          cargo publish -p cloud-protocol --token "$CARGO_REGISTRY_TOKEN"
+          cargo publish -p cloud-storage --token "$CARGO_REGISTRY_TOKEN"
+          cargo publish -p cloud-sync --token "$CARGO_REGISTRY_TOKEN"
+          cargo publish -p cloud-server --token "$CARGO_REGISTRY_TOKEN"
+      # cloud-desktop is an application binary and is intentionally not published to crates.io.
