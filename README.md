@@ -1,9 +1,9 @@
 <div align="center">
   <img src="assets/brand/cloud-mark.svg" width="104" height="104" alt="Cloud mark">
   <h1>Cloud</h1>
-  <p><strong>A lightweight, local-first drive for Linux, macOS and Windows.</strong></p>
-  <p>Native Rust desktop · Persistent metadata catalog · Fast local search · White iCloud-inspired UI</p>
-  <img src="https://img.shields.io/badge/version-0.3.0-111111?style=flat-square" alt="Version">
+  <p><strong>A local-first desktop drive with a polished, iCloud-inspired library experience.</strong></p>
+  <p>Native Rust desktop · Color-coded SVG icon system · Global search · Favorites · Recents · Recoverable Trash</p>
+  <img src="https://img.shields.io/badge/version-0.4.0-3178F6?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/Rust-1.101.0-dea584?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/Iced-0.14-6b8afd?style=flat-square" alt="Iced">
   <img src="https://img.shields.io/badge/SQLite-WAL-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
@@ -16,7 +16,7 @@
 
 Cloud is a Rust-first desktop drive built around fast local access, predictable resource use and a calm white file-management interface. Its visual direction takes inspiration from iCloud Drive: simple navigation, restrained separators, clear file hierarchy, recent items and favorites.
 
-**0.3.0 adds a persistent metadata layer.** Cloud indexes the vault into a local SQLite catalog, supports global name search, remembers favorites and recently selected files, and keeps those features after an application restart. Metadata is kept separate from file contents. The desktop performs scanning and database work away from the UI update loop.
+**0.4.0 focuses on the desktop experience and safer file handling.** Cloud indexes the vault into a local SQLite catalog, supports global name search, remembers favorites and recent files, and keeps those features after an application restart. Deleting an item moves it into a hidden local trash with its original path recorded, so it can be restored without overwriting a newer file. The desktop uses a white workspace, a colorful vector brand mark, file-type artwork and an Inter-first font choice.
 
 Cloud remains a **local-first drive, not yet a hosted multi-device cloud service**. Account authentication, remote object storage, network transfers, device sync, sharing and end-to-end encryption are not implemented. The interface does not label local files as remotely synced.
 
@@ -31,14 +31,14 @@ Cloud remains a **local-first drive, not yet a hosted multi-device cloud service
 - **Honest sync state:** remote availability is not implied by local availability.
 - **Measured performance:** no speed claim is made without reproducible benchmarks on named hardware.
 
-## 0.3.0 feature map
+## 0.4.0 feature map
 
 | Area | Status |
 |---|---|
 | Native Linux, macOS and Windows desktop shell | Implemented |
-| Clean white, iCloud-inspired workspace | Implemented |
+| White iCloud-inspired workspace with colorful SVG brand and file icons | Implemented |
 | Real local vault and native multi-file import | Implemented |
-| Create folders, rename items and safe deletion | Implemented |
+| Create folders and rename items | Implemented |\n| Recoverable Recently Deleted with restore and guarded permanent deletion | Implemented |
 | Persistent SQLite metadata catalog (WAL) | Implemented |
 | Global file-name search | Implemented |
 | Persistent Favorites | Implemented |
@@ -131,7 +131,7 @@ See [Performance engineering](docs/PERFORMANCE.md) for the benchmark protocol an
 
 ## Releases
 
-- Current engineering milestone: **0.3.0**
+- Current engineering milestone: **0.4.0**
 - Release notes: [CHANGELOG.md](CHANGELOG.md)
 - Packaging notes: [Linux](packages/linux/README.md) · [macOS](packages/macos/README.md) · [Windows](packages/windows/README.md)
 
