@@ -13,7 +13,8 @@ Do not bind the preview service to a public interface or expose it directly to t
 - Filesystem watcher overflow and ambiguous renames request reconciliation rather than silently dropping changes.
 - Watcher upsert/remove/rename metadata and journal records are committed transactionally.
 - The journal uses stable operation IDs and can recover entries stranded in-flight after a crash.
-- Queue capacity, retry attempts, event batches, image input bytes/pixels and thumbnail cache size are bounded.\n- Preview generation verifies the supplied BLAKE3 source digest before decoding and refuses non-regular cache entries. The image decoder's allocation limit is best-effort for some codecs, so it is not treated as the only memory boundary.
+- Queue capacity, retry attempts, event batches, image input bytes/pixels and thumbnail cache size are bounded.
+- Preview generation verifies the supplied BLAKE3 source digest before decoding and refuses non-regular cache entries. The image decoder's allocation limit is best-effort for some codecs, so it is not treated as the only memory boundary.
 - SQL uses parameterized statements.
 - XChaCha20-Poly1305 primitives authenticate file chunks against account, item, revision and chunk index.
 - Per-file keys can be wrapped by a separate account/device wrapping key and are zeroized when dropped.
