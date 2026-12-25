@@ -2,7 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main, release/0.1.3-cloud-foundation]
+    branches:
+      - main
+      - release/0.1.3-cloud-foundation
+      - release/0.1.4
   pull_request:
   workflow_dispatch:
 
@@ -17,6 +20,7 @@ jobs:
   rust:
     name: Rust checks
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@v1
@@ -29,7 +33,11 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Tests
-        run: cargo test --workspace --all-features
+        run: cargo test --workspace --all-targets --all-features
+      - name: Documentation
+        run: cargo doc --workspace --all-features --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
 
   go-tool:
     name: Go release utility
