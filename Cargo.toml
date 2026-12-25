@@ -24,9 +24,10 @@ repository = "https://github.com/ZYcerope/Cloud"
 [workspace.dependencies]
 axum = "=0.8.9"
 blake3 = "=1.8.9"
+fastcdc = "=5.0.0"
 chacha20poly1305 = "=0.11.0"
-cloud-auth = { path = "crates/cloud-auth", version = "0.1.3" }
-cloud-catalog = { path = "crates/cloud-catalog", version = "0.1.3" }
+cloud-auth = { path = "crates/cloud-auth", version = "0.1.4" }
+cloud-catalog = { path = "crates/cloud-catalog", version = "0.1.4" }
 cloud-crypto = { path = "crates/cloud-crypto", version = "0.1.3" }
 cloud-preview = { path = "crates/cloud-preview", version = "0.1.3" }
 cloud-protocol = { path = "crates/cloud-protocol", version = "0.1.3" }
