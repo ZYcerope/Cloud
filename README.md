@@ -3,7 +3,7 @@
   <h1>Cloud</h1>
   <p><strong>A local-first, cross-platform cloud-drive foundation.</strong></p>
   <p>Rust desktop · Event-driven file index · Durable change journal · Chunked AEAD primitives · Clean white UI</p>
-  <img src="https://img.shields.io/badge/version-0.1.3-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-0.1.4-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/Rust-1.101.0-dea584?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/Iced-0.14-6b8afd?style=flat-square" alt="Iced">
   <img src="https://img.shields.io/badge/SQLite-WAL-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite">
@@ -16,11 +16,11 @@
 
 Cloud is a Rust-first drive for Linux, macOS and Windows. It is designed around fast local access, bounded resource usage, durable change tracking and a calm white file-management interface. The visual direction takes inspiration from iCloud Drive, while the backend is being built as an independently testable local-first system.
 
-**0.1.3 is a synchronization and security foundation milestone.** It adds a cross-platform filesystem watcher, debounced/coalesced change batches, SQLite-backed durable journal entries, crash recovery, bounded retry dispatch, chunk-level XChaCha20-Poly1305 primitives, OIDC PKCE state helpers, an OS credential-store adapter, a bounded local WebP thumbnail cache and versioned account/device/revision/share wire models.
+**0.1.4 is a local-drive hardening milestone.** It builds on the event-driven watcher and durable SQLite journal, and adds deterministic FastCDC 2020 content-defined chunking with per-chunk BLAKE3 digests, authenticated chunk-encryption primitives, safer preview-cache validation and a cleaner neutral desktop status treatment. The Rust workspace remains local-first; account, device, remote transfer and end-to-end key lifecycle modules are still integration foundations rather than a hosted service.
 
 Cloud is **not yet a hosted cloud service**. There is no production account provider configuration, remote metadata API, object-store adapter, network transfer worker, device-to-device synchronization, sharing endpoint or version-history service. The UI never reports a file as remotely synced merely because it exists locally.
 
-The requested package label is **0.1.3**. The feature work does not imply a production-ready 1.0 release.
+The current package label is **0.1.4**. This is an engineering milestone, not a production-ready cloud service or a claim of full iCloud replacement.
 
 ## Product principles
 
@@ -33,11 +33,11 @@ The requested package label is **0.1.3**. The feature work does not imply a prod
 - **No silent conflict loss:** future remote revisions must use immutable revision IDs and preserve conflicting edits.
 - **Measured performance:** no claim of beating iCloud, Syncthing, Seafile or another drive is made without reproducible benchmark evidence.
 
-## 0.1.3 feature map
+## 0.1.4 feature map
 
 | Area | Status |
 |---|---|
-| Native Linux, macOS and Windows desktop shell | Implemented |
+| Native Linux, macOS and Windows desktop shell | Implemented |\n| Content-defined chunk boundaries with bounded streaming callback | Implemented in cloud-core; transfer integration remains pending |
 | White iCloud-inspired desktop library | Implemented |
 | Lucide SVG icons with upstream license notices | Implemented |
 | Inter system-font preference with platform fallback | Implemented |
@@ -49,7 +49,7 @@ The requested package label is **0.1.3**. The feature work does not imply a prod
 | Bounded journal-to-queue scheduler and deterministic retry backoff | Implemented |
 | Per-file key, XChaCha20-Poly1305 chunk encryption and key wrapping primitives | Implemented as library primitives |
 | OIDC PKCE state/nonce helper and native credential-store adapter | Implemented as integration primitives |
-| Bounded local WebP thumbnail generation/cache | Implemented as library primitive |
+| FastCDC 2020 streaming content-defined chunking with per-chunk BLAKE3 | Implemented and unit-tested in cloud-core |\n| Bounded local WebP thumbnail generation/cache with verified source digest | Implemented and unit-tested as a library primitive |
 | Account, device, revision, cursor and sharing wire models | Implemented as protocol types |
 | OIDC discovery, token exchange and ID-token verification in the app | Planned |
 | Device enrollment, revocation and account backend | Planned |
@@ -137,9 +137,13 @@ The watcher event queue is bounded, file events are coalesced over a short debou
 
 These are design limits, not benchmark results. Scan latency, event-to-index latency, query p95, encrypted throughput, peak RSS and UI frame pacing must be measured on named hardware before setting performance targets.
 
+## Product media
+
+Authentic screenshots and a 60 FPS screen recording will be added after capture from a running native 0.1.4 build on named hardware. Generated UI mockups are not presented as application screenshots, and frame-rate targets are not presented as measurements.
+
 ## Releases
 
-- Current engineering milestone: **0.1.3**
+- Current engineering milestone: **0.1.4**
 - Release notes: [CHANGELOG.md](CHANGELOG.md)
 - Packaging notes: [Linux](packages/linux/README.md) · [macOS](packages/macos/README.md) · [Windows](packages/windows/README.md)
 
