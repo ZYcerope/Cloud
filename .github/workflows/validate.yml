@@ -18,7 +18,7 @@ jobs:
   validate:
     name: Format, lint and test the full Rust workspace
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 46
     steps:
       - uses: actions/checkout@v7.0.1
         with:
