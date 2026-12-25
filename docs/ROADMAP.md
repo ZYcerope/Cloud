@@ -47,12 +47,13 @@ Milestones are targets, not promises. A feature is complete only when its implem
 - [x] On-demand exact-content duplicate detection using streamed BLAKE3 hashes
 - [x] Bounded UTF-8 text preview
 - [x] Manual local version snapshots with restore and capped per-file retention
+- [x] On-demand raster thumbnails for JPEG, PNG, WebP, GIF and BMP with a bounded cache
 - [x] CI workflow for capturing the real app in landscape and uploading demo artifacts
 - [ ] Cross-platform visual regression baselines and accessibility review
 
 ## 0.5 — fast media library and resilient local changes
 
-- [ ] Image and video thumbnail generation with a bounded disk cache
+- [ ] Video thumbnail generation with a bounded disk cache
 - [ ] Native filesystem watcher adapters (notify hints, not source of truth)
 - [ ] Debounced reconciliation with periodic missed-event recovery
 - [ ] Durable local mutation journal and crash-recovery tests
