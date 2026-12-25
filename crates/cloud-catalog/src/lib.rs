@@ -704,15 +704,27 @@ mod tests {
         catalog.scan_root(&root).expect("scan");
 
         assert_eq!(
-            catalog.list(None, "", CatalogView::Images).expect("images").entries[0].name,
+            catalog
+                .list(None, "", CatalogView::Images)
+                .expect("images")
+                .entries[0]
+                .name,
             "photo.png"
         );
         assert_eq!(
-            catalog.list(None, "", CatalogView::Documents).expect("documents").entries[0].name,
+            catalog
+                .list(None, "", CatalogView::Documents)
+                .expect("documents")
+                .entries[0]
+                .name,
             "report.pdf"
         );
         assert_eq!(
-            catalog.list(None, "", CatalogView::Media).expect("media").entries[0].name,
+            catalog
+                .list(None, "", CatalogView::Media)
+                .expect("media")
+                .entries[0]
+                .name,
             "movie.mp4"
         );
     }
@@ -731,8 +743,18 @@ mod tests {
 
         let duplicates = catalog.duplicate_listing(&root, "").expect("duplicates");
         assert_eq!(duplicates.entries.len(), 2);
-        assert!(duplicates.entries.iter().all(|entry| entry.duplicate_count == 2));
-        assert!(duplicates.entries.iter().all(|entry| entry.name != "different.bin"));
+        assert!(
+            duplicates
+                .entries
+                .iter()
+                .all(|entry| entry.duplicate_count == 2)
+        );
+        assert!(
+            duplicates
+                .entries
+                .iter()
+                .all(|entry| entry.name != "different.bin")
+        );
     }
 
     #[test]
