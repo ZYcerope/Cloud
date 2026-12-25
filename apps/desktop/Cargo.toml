@@ -8,6 +8,8 @@ repository.workspace = true
 description = "Native cross-platform desktop drive for Cloud"
 
 [dependencies]
-cloud-storage.workspace = true
+cloud-catalog.workspace = true
+cloud-storage = { path = "../../crates/cloud-storage" }
 iced.workspace = true
 rfd.workspace = true
+tokio.workspace = true

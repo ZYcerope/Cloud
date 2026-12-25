@@ -4,53 +4,56 @@ Milestones are targets, not promises. A feature is complete only when implementa
 
 ## 0.1.x — engineering foundation
 
-- [x] Rust workspace and cross-platform UI shell
-- [x] Local vault write/read primitives
-- [x] Streaming BLAKE3 checksum
-- [x] Bounded chunk digesting
+- [x] Rust workspace and cross-platform desktop shell
+- [x] Local vault read/write primitives
+- [x] Streaming BLAKE3 checksum and chunk digesting
 - [x] Bounded sync command queue
 - [x] Health/status service
 - [x] Stable toolchain and dependency policy
 
-## 0.2 — usable local drive
+## 0.2.x — usable local drive
 
 - [x] Native multi-file picker
-- [x] Real local vault directory browsing
-- [x] Bounded directory listing (2,000 entries per view)
-- [x] Folder navigation and breadcrumbs
-- [x] Create folders and rename files
-- [x] Delete files and empty folders safely
+- [x] Local vault directory browsing and navigation
+- [x] Bounded directory listing
+- [x] Create folders, rename items and safe deletion
 - [x] Streamed imports with atomic writes
-- [x] Current-folder search and metadata panel
+- [x] Current-folder search and item details
 - [x] Cross-platform per-user vault path
-- [ ] Persistent favorites and recently opened view
-- [ ] Global incremental search index
-- [ ] Thumbnail cache with strict memory/disk budgets
-- [ ] Keyboard navigation, accessibility and localization pass
-- [ ] Virtualized large-directory rendering
 
-## 0.3 — private sync foundation
+## 0.3.0 — personal library
+
+- [x] SQLite metadata catalog with WAL journaling
+- [x] Transactional full-scan reconciliation
+- [x] Global file-name search
+- [x] Persistent Favorites and Recents
+- [x] Stable local metadata IDs across unchanged scans
+- [x] Preserve metadata identity when renaming a folder or item
+- [x] Run scans and database operations away from UI updates
+- [x] Storage usage summary and bounded catalog snapshots
+
+## 0.4 — incremental local sync foundation
+
+- [ ] Native filesystem watcher adapters
+- [ ] Debounced reconciliation and missed-event recovery scans
+- [ ] Durable local mutation journal
+- [ ] Thumbnail cache with explicit memory/disk budgets
+- [ ] File previews and virtualized large-directory rendering
+- [ ] Keyboard navigation, accessibility and localization pass
+
+## 0.5 — private multi-device sync
 
 - [ ] Versioned account and authentication protocol
-- [ ] SQLite metadata store and explicit schema migrations
-- [ ] S3-compatible object storage adapter
+- [ ] Device enrollment, naming and revocation
+- [ ] Remote metadata store and change cursor
+- [ ] S3-compatible immutable object storage adapter
 - [ ] Resumable, idempotent multipart upload/download sessions
 - [ ] Content-addressed object deduplication
-- [ ] Transfer retries, cancellation, pause and resume
-- [ ] End-to-end integrity verification
-- [ ] TLS, scoped authorization and abuse controls
+- [ ] Transfer retry, cancellation, pause and resume
+- [ ] Conflict detection, version history and tombstones
+- [ ] TLS, scoped authorization, quotas and abuse controls
 
-## 0.4 — multi-device workflow
-
-- [ ] Device enrollment, naming and revocation
-- [ ] Durable change journal and incremental sync cursor
-- [ ] Offline-first upload/download scheduler
-- [ ] Conflict detection and explicit resolution
-- [ ] Immutable file version history
-- [ ] Background sync and platform lifecycle integration
-- [ ] Bandwidth-aware and battery-aware scheduling
-
-## 0.5 — collaboration
+## 0.6 — collaboration
 
 - [ ] Shared folders and scoped permissions
 - [ ] Link sharing with expiry and revocation

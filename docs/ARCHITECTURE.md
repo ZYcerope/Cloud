@@ -2,75 +2,98 @@
 
 ## Goals
 
-1. Keep UI, domain logic, persistence and network protocols independently testable.
-2. Process large files as streams and apply bounded concurrency.
-3. Make data integrity and cancellation explicit.
-4. Keep provider-specific behavior behind adapters.
-5. Avoid a mandatory JavaScript runtime in the desktop application.
+1. Keep UI, domain logic, persistence, local storage and network protocols independently testable.
+2. Keep file contents on disk and use metadata-only database queries for navigation.
+3. Process large files as streams and apply bounded concurrency.
+4. Make data integrity, cancellation and recovery explicit.
+5. Keep provider-specific behavior behind adapters.
+6. Avoid a mandatory JavaScript runtime in the desktop application.
 
-## Layers
+## Runtime layers
 
 ```mermaid
 flowchart TB
-  subgraph Client
+  subgraph Desktop
     VIEW["Iced view layer"]
     STATE["Application state"]
-    FILES["File catalog"]
-    TRANSFER["Transfer coordinator"]
-    VIEW --> STATE --> FILES
-    STATE --> TRANSFER
+    CATALOG["cloud-catalog"]
+    SQLITE["SQLite WAL"]
+    VIEW --> STATE --> CATALOG --> SQLITE
+    STATE --> VAULT["cloud-storage"]
+    VAULT --> FS["Local filesystem"]
+    STATE --> QUEUE["cloud-sync"]
   end
   subgraph Shared Rust crates
-    DOMAIN["cloud-core"]
+    CORE["cloud-core · BLAKE3 / chunks"]
     WIRE["cloud-protocol"]
-    VAULT["cloud-storage"]
-    QUEUE["cloud-sync"]
   end
-  subgraph Service
+  subgraph Future service boundary
     HTTP["Axum HTTP boundary"]
-    AUTH["Authentication (planned)"]
-    META["Metadata service (planned)"]
-    BLOB["Object storage adapter (planned)"]
+    AUTH["Authentication"]
+    META["Remote metadata + revision log"]
+    BLOB["Object storage adapter"]
     HTTP --> AUTH --> META --> BLOB
   end
-  FILES --> DOMAIN
-  TRANSFER --> QUEUE
-  TRANSFER --> VAULT
-  HTTP --> WIRE
+  STATE --> CORE
+  QUEUE -. "future transport" .-> WIRE
+  WIRE -. "future API" .-> HTTP
 ```
 
-## Data path
+## Local catalog
+
+The `cloud-catalog` crate stores metadata, not file bytes. SQLite uses WAL journaling, a bounded cache, indexed parent/name lookup, recent timestamps and a favorites flag.
+
+The catalog currently performs a complete filesystem reconciliation on startup and after explicit refresh or file mutations. A scan uses a generation token inside one transaction:
+
+1. Walk the vault without following symbolic links.
+2. Upsert paths and metadata while retaining existing row IDs, favorites and recent timestamps for unchanged paths.
+3. Remove rows that were not seen in the completed scan.
+4. Commit the snapshot atomically.
+
+If traversal fails, the transaction rolls back and the previous complete catalog remains visible. UI-triggered scans and SQLite work run in a blocking worker, not inside the immediate Iced update handler.
+
+A rename updates the path prefix in the same metadata catalog so directory descendants keep their IDs, favorite flags and recent timestamps. The catalog can be rebuilt from the vault, but rebuilding metadata is not a destructive file operation.
+
+## Local storage and imports
+
+The local vault owns filesystem paths. Imports use bounded streaming copy through a temporary sibling and install the destination only after writing completes. Existing destinations are rejected instead of silently overwritten. Directory enumeration skips symlinks and limits a snapshot to 2,000 entries. Empty directories can be removed, while non-empty directories are deliberately preserved.
+
+## Future sync data path
 
 ### Upload
 
-1. Enumerate the source through the local catalog.
-2. Open the file as an asynchronous stream.
-3. Divide the stream into bounded chunks.
-4. Compute a BLAKE3 digest for each chunk and the complete object.
-5. Ask the service for an upload session and missing chunk ranges (planned).
-6. Send chunks with a bounded in-flight window (planned).
-7. Verify the assembled object hash before marking it available (planned).
+1. Reconcile local filesystem events into durable metadata and a change journal.
+2. Open the source as a bounded asynchronous stream.
+3. Divide the stream into chunks and compute BLAKE3 digests.
+4. Request or resume an upload session and obtain missing chunk ranges.
+5. Send chunks with a bounded in-flight window.
+6. Verify the assembled object hash before committing a new immutable revision.
 
 ### Download
 
-1. Resolve an object ID to immutable metadata (planned).
-2. Download missing chunks into temporary files (planned).
+1. Resolve the remote item ID to immutable metadata.
+2. Download missing chunks into temporary files.
 3. Verify chunk and full-object digests.
 4. Flush the completed temporary file.
 5. Rename it into the vault only after verification.
 
+These remote steps are future architecture, not implemented 0.3.0 behavior.
+
 ## Concurrency policy
 
-- No unbounded task spawning for file transfers.
+- No unbounded task spawning for file transfers or scans.
+- Directory snapshots have a fixed upper bound.
+- Disk scanning and SQLite access run on a blocking worker.
 - Queue capacity and in-flight chunk count are explicit configuration.
-- Every transfer must support cancellation and retry boundaries.
-- Disk I/O must not block the UI event loop.
+- Every future transfer must support cancellation and retry boundaries.
 - CPU-heavy hashing must be measured before introducing extra worker pools.
-
-## Persistence boundaries
-
-The local vault owns local filesystem paths. The protocol crate owns serialized types. The UI does not construct SQL or provider-specific object keys. A future metadata database should be accessed through a repository boundary and migrations must be versioned.
 
 ## Current limitations
 
-The 0.1.1 server is a health/status shell, and the desktop UI uses preview rows. The architecture documents intended component boundaries; it does not imply that the remote upload/download pipeline is implemented.
+- The desktop is a usable local drive, not yet a hosted cloud service.
+- Filesystem reconciliation is scan-based, not watcher-driven incremental indexing.
+- File content previews, thumbnails and virtualized large-directory rendering are not implemented.
+- The server is still a health/status shell; authentication, remote metadata, object storage and remote transfer routes are absent.
+- SQLite metadata is local and is not encrypted by the application.
+
+Architecture diagrams describe both implemented components and explicitly marked future boundaries.

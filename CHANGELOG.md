@@ -1,29 +1,34 @@
 # Changelog
 
+## [0.3.0] - 2026-12-25
+
+### Added
+- Added a persistent SQLite metadata catalog using WAL journaling and explicit schema versioning.
+- Added transactional filesystem reconciliation that skips symlinks and retains the last complete metadata snapshot if a scan fails.
+- Added indexed global file-name search, persistent Favorites and recently selected files.
+- Added a 2,000-entry catalog result cap and storage usage statistics.
+- Moved catalog scans and database work to a blocking worker so large scans do not block the desktop update loop.
+- Preserved metadata IDs, Favorites and Recents when an item or folder path is renamed.
+- Added catalog tests for search, persistence, reconciliation, path rename and result limits.
+
+### Changed
+- Reworked the desktop library navigation to include All Files, Recents and Favorites.
+- Updated the sidebar storage summary and application status to describe local availability accurately.
+- Updated the project architecture, performance contract, security notes and roadmap.
+
+### Limitations
+- Filesystem watcher-driven incremental indexing is not implemented; reconciliation is scan-based.
+- The standalone server remains diagnostics-only.
+- Remote accounts, multi-device synchronization, object storage, sharing and end-to-end encryption are not implemented.
+- No signed installer or production auto-updater is available.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added
 - Replaced the hard-coded preview file list with a real local-vault browser.
-- Added bounded directory enumeration with folders sorted before files.
-- Added native multi-file import using streamed, atomic writes.
-- Added folder creation, folder navigation/selection, file and folder rename, plus safe file/empty-folder deletion.
-- Added current-folder search, breadcrumbs and a file details panel.
+- Added bounded directory enumeration and native multi-file import using streaming writes.
+- Added folder creation, rename, safe deletion, current-folder search and file details.
 - Added cross-platform per-user vault directory defaults.
-- Added storage tests for listing, folder operations and overwrite protection.
-
-### Changed
-- Upgraded the desktop from a visual prototype to a usable local-drive milestone.
-- Made the sync status explicit: remote synchronization is not connected.
-- Updated project documentation and the milestone roadmap.
-
-### Security
-- Directory enumeration skips symlinks.
-- Imports reject overwrites and use the atomic streaming write path.
-- Non-empty folders are not recursively deleted.
-
-### Limitations
-- No hosted account system, remote object storage, multi-device synchronization, sharing, version history or end-to-end encryption.
-- No production installer or signed auto-updater.
 
 ## [0.1.2] - 2026-12-25
 
@@ -47,10 +52,6 @@
 - Axum health and service-status endpoints.
 - CI, release-build and manual package-publishing workflows.
 - Architecture, performance, API, security and release documentation.
-- SVG brand mark and Go/Python engineering utilities.
-
-### Status
-- Preview milestone; remote sync, accounts, remote object storage and installers are not production-ready.
 
 ## [0.1.0] - 2026-12-24
 

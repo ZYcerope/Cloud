@@ -2,24 +2,28 @@
 
 ## Status
 
-Cloud 0.2.0 is a local-drive engineering milestone, not a hosted multi-user service. The desktop app stores files inside a per-user local vault. The HTTP service still exposes health and status only.
+Cloud 0.3.0 is a local-drive engineering milestone, not a hosted multi-user service. The desktop stores file contents in a per-user local vault and file metadata in a per-user SQLite database. The standalone HTTP service exposes health/status diagnostics only.
 
 Do not bind the preview service to a public interface or expose it directly to the internet. No account authentication, remote object upload, sharing permissions or production authorization layer exists.
 
 ## Current safeguards
 
 - Vault-relative paths reject absolute paths and parent traversal.
-- The vault root is canonicalized at startup.
-- Directory enumeration skips symbolic links rather than following them.
+- The vault root is canonicalized before local file operations.
+- Directory enumeration and catalog scans skip symbolic links rather than following them.
 - Parent directories are canonicalized and checked against the vault root before writes and file operations.
-- Imports reject an existing destination to avoid accidental overwrite.
-- File imports use a unique temporary sibling, bounded streaming copy, flush and rename.
+- Imports reject existing destinations to avoid accidental overwrite.
+- File imports use temporary siblings, bounded streaming copy, flush and final rename.
 - Deletion of directories is non-recursive; non-empty folders are preserved.
+- Catalog reconciliation commits complete generations transactionally. A failed scan does not delete the last known-good metadata snapshot.
+- Database statements are parameterized; the application does not concatenate user search strings into SQL syntax.
 - The sync command queue is bounded.
 
 ## Important limitations
 
-The current desktop vault is intended for the application's per-user data directory, not as a hardened sandbox against a hostile process running with the same operating-system account. Filesystem path checks can be subject to time-of-check/time-of-use races if another process actively replaces directories during an operation. This must be addressed before Cloud accepts untrusted concurrent writers or shared vault roots.
+The local vault and metadata catalog are intended for the application's per-user data directory, not as a hardened sandbox against a hostile process running with the same operating-system account. Filesystem path checks can be subject to time-of-check/time-of-use races if another process actively replaces directories during an operation. This must be addressed before Cloud accepts untrusted concurrent writers or shared vault roots.
+
+The SQLite catalog is not encrypted by the application. Filesystem permissions provided by the operating system protect the per-user directory. Do not store data in a shared or untrusted account profile.
 
 Checksums detect content changes and transfer corruption; they do not encrypt data or authenticate a sender.
 
@@ -38,7 +42,7 @@ Checksums detect content changes and transfer corruption; they do not encrypt da
 
 ## Data handling
 
-Never log file contents, access tokens, private keys or raw encryption material. Diagnostics should use stable opaque identifiers and redact user-controlled paths wherever possible.
+Never log file contents, access tokens, private keys or raw encryption material. Diagnostics should use opaque identifiers and redact user-controlled paths wherever possible.
 
 ## Reporting
 

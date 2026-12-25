@@ -1,24 +1,26 @@
 # API surface
 
-## 0.1.1 endpoints
+## 0.3.0 service endpoints
 
-The current service is intentionally limited to diagnostics.
+The standalone Axum service remains a diagnostics shell. The SQLite catalog is currently accessed by the desktop process directly; it is not exposed over HTTP.
 
 | Method | Route | Response |
 |---|---|---|
 | GET | `/healthz` | Plain text `ok` |
-| GET | `/v1/status` | Service name, version and preview state |
+| GET | `/v1/status` | Service name, application version and preview state |
 
 Default bind address: `127.0.0.1:8080`. Override with `CLOUD_BIND_ADDR`.
 
-## Future API namespaces
+Do not bind the diagnostics service to a public interface. It does not implement authentication, authorization or remote file access.
 
-The following are design namespaces only; they are not implemented in 0.1.1.
+## Planned sync namespaces
 
-- `/v1/auth` — device enrollment and session lifecycle
-- `/v1/objects` — metadata and object lookup
-- `/v1/transfers` — resumable transfer sessions
-- `/v1/devices` — registered clients and revocation
+The following are design targets only:
+
+- `/v1/auth` — account session and device enrollment
+- `/v1/objects` — immutable object metadata and manifest lookup
+- `/v1/transfers` — resumable and idempotent transfer sessions
+- `/v1/devices` — device registration, cursors and revocation
 - `/v1/shares` — scoped sharing permissions
 - `/v1/events` — incremental change journal
 

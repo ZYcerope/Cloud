@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "apps/desktop",
+    "crates/cloud-catalog",
     "crates/cloud-core",
     "crates/cloud-protocol",
     "crates/cloud-storage",
@@ -10,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.101"
@@ -19,9 +20,10 @@ repository = "https://github.com/ZYcerope/Cloud"
 [workspace.dependencies]
 axum = "=0.8.9"
 blake3 = "=1.8.9"
-cloud-protocol = { path = "crates/cloud-protocol", version = "0.2.0" }
-cloud-storage = { path = "crates/cloud-storage", version = "0.2.0" }
+cloud-catalog = { path = "crates/cloud-catalog", version = "0.3.0" }
+cloud-protocol = { path = "crates/cloud-protocol", version = "0.3.0" }
 iced = { version = "=0.14.0", features = ["svg"] }
+rusqlite = { version = "=0.44.0", features = ["bundled"] }
 rfd = "=0.18.0"
 serde = { version = "=1.0.230", features = ["derive"] }
 tempfile = "=3.27.0"
