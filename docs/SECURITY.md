@@ -2,7 +2,7 @@
 
 ## Status
 
-Cloud 0.3.0 is a local-drive engineering milestone, not a hosted multi-user service. The desktop stores file contents in a per-user local vault and file metadata in a per-user SQLite database. The standalone HTTP service exposes health/status diagnostics only.
+Cloud 0.4.0 is a local-drive engineering milestone, not a hosted multi-user service. The desktop stores file contents in a per-user local vault and file metadata in a per-user SQLite database. The standalone HTTP service exposes health/status diagnostics only.
 
 Do not bind the preview service to a public interface or expose it directly to the internet. No account authentication, remote object upload, sharing permissions or production authorization layer exists.
 
@@ -14,7 +14,7 @@ Do not bind the preview service to a public interface or expose it directly to t
 - Parent directories are canonicalized and checked against the vault root before writes and file operations.
 - Imports reject existing destinations to avoid accidental overwrite.
 - File imports use temporary siblings, bounded streaming copy, flush and final rename.
-- Deletion of directories is non-recursive; non-empty folders are preserved.
+- The standard Delete action moves items into a hidden local trash directory and records the original relative path for restoration.\n- Restore rejects an existing destination instead of overwriting it.\n- Permanent deletion from the trash is non-recursive; non-empty folders are preserved.\n- The local trash is on the same device and must not be treated as a backup.
 - Catalog reconciliation commits complete generations transactionally. A failed scan does not delete the last known-good metadata snapshot.
 - Database statements are parameterized; the application does not concatenate user search strings into SQL syntax.
 - The sync command queue is bounded.
