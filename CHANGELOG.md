@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.1.4] - Unreleased
+
+### Added
+- Added streaming FastCDC 2020 content-defined chunking with configurable chunk boundaries and BLAKE3 digests for each chunk.
+- Added deterministic chunk-boundary tests, offset validation, digest checks and invalid-configuration tests.
+
+### Changed
+- Aligned the Rust workspace package version to 0.1.4.
+- Refined local-drive status copy and replaced the green readiness tint with a neutral blue-gray.
+- Made the application version label derive from the package version instead of a hard-coded old value.
+
+### Security
+- Preview generation now verifies the supplied BLAKE3 digest against the source bytes before decoding.
+- Thumbnail cache hits reject non-regular filesystem entries.
+
+### Limitations
+- This remains a local-drive engineering build. Remote accounts, token verification, device enrollment, remote object storage, live multi-device transfer, sharing and file history are not complete.
+- Native file-provider integration and a complete E2EE key lifecycle remain required before claiming full iCloud parity.
+
 ## [0.1.3] - 2026-12-25
 
 ### Added
