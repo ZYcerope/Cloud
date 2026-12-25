@@ -28,7 +28,7 @@ The catalog stores names, paths, timestamps, sizes, flags and stable IDs only. I
 
 A full scan is intentionally performed at startup and after file mutations or explicit refresh. Filesystem watcher-based incremental reconciliation is not included yet, so scan latency on very large vaults must be measured before promising instant background indexing.
 
-Smart collections are SQL-filtered views over indexed file names and do not read file bodies. Duplicate detection is on-demand: it groups by file size first, then streams same-size candidates through BLAKE3 with a 1 MiB buffer. It does not retain a persistent hash index, so the first scan over large candidate sets can be CPU- and I/O-intensive. The UI invokes it from a blocking worker. Text preview reads at most 8 KiB for the detail panel, while the storage layer enforces a 32 KiB hard cap. Local version snapshots are explicit copies and consume disk space; per-file retention is capped at 25 snapshots in this milestone.
+Smart collections are SQL-filtered views over indexed file names and do not read file bodies. Duplicate detection is on-demand: it groups by file size first, then streams same-size candidates through BLAKE3 with a 1 MiB buffer. It does not retain a persistent hash index, so the first scan over large candidate sets can be CPU- and I/O-intensive. The UI invokes it from a blocking worker. Text preview reads at most 8 KiB for the detail panel, while the storage layer enforces a 32 KiB hard cap. Raster thumbnails support JPEG, PNG, WebP, GIF and BMP, reject source files above 32 MiB or 20 megapixels, cap the decoder allocation budget and keep at most 256 cached thumbnails, each no larger than 512 KiB. Local version snapshots are explicit copies and consume disk space; per-file retention is capped at 25 snapshots in this milestone.
 
 ## Benchmark protocol
 
@@ -46,7 +46,10 @@ Do not compare a warm page-cache read against a cold physical read. Do not publi
 6. Concurrent independent streams (1 / 2 / 4 / 8 workers).
 7. Hash throughput for BLAKE3 versus baseline.
 8. Memory stability under long-running transfers.
-9. UI frame pacing during indexing and background transfer.\n10. Duplicate scan duration by candidate count and size distribution.\n11. Snapshot copy/restore latency and disk-space overhead.
+9. UI frame pacing during indexing and background transfer.
+10. Duplicate scan duration by candidate count and size distribution.
+11. Snapshot copy/restore latency and disk-space overhead.
+12. Thumbnail generation latency, decoder memory and cache hit ratio.
 
 ## Memory budget
 
