@@ -166,9 +166,9 @@ impl Catalog {
                     continue;
                 }
 
-                let metadata = fs::symlink_metadata(entry.path())?;
-                let relative = entry
-                    .path()
+                let entry_path = entry.path();
+                let metadata = fs::symlink_metadata(&entry_path)?;
+                let relative = entry_path
                     .strip_prefix(&root)
                     .map_err(|_| CatalogError::Io(std::io::Error::other("path escaped vault")))?;
                 let relative_path = normalize_path(relative);
@@ -202,7 +202,7 @@ impl Catalog {
                 summary.indexed_entries += 1;
                 summary.file_bytes = summary.file_bytes.saturating_add(size_bytes);
                 if is_directory {
-                    stack.push(entry.path());
+                    stack.push(entry_path);
                 }
             }
         }

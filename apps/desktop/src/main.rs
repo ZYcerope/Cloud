@@ -110,7 +110,7 @@ impl App {
         };
         let initially_loading = catalog.is_some();
 
-        let mut app = Self {
+        let app = Self {
             vault_root,
             current_dir: PathBuf::new(),
             catalog,
