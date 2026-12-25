@@ -8,4 +8,10 @@ repository.workspace = true
 description = "Bounded synchronization coordination primitives for Cloud"
 
 [dependencies]
+blake3.workspace = true
+cloud-catalog.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

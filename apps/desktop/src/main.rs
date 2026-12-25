@@ -1,16 +1,17 @@
 use std::{
     env,
     path::{Component, Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use cloud_catalog::{
     default_catalog_path, unix_time_ms, Catalog, CatalogEntry, CatalogListing, CatalogStats,
-    CatalogView, MAX_LIST_ENTRIES,
+    CatalogView, JournalOperation, MAX_LIST_ENTRIES,
 };
+use cloud_watcher::{ChangeBatch, FsChange, VaultWatcher, WatchReceiver};
 use cloud_storage::LocalVault;
 use iced::{
-    Alignment, Color, Element, Length, Task, Theme,
+    Alignment, Color, Element, Length, Subscription, Task, Theme,
     border::Border,
     widget::{Space, button, column, container, row, rule, scrollable, text, text_input},
 };
@@ -21,6 +22,8 @@ fn main() -> iced::Result {
         .title(|_| String::from("Cloud"))
         .window_size((1360.0, 860.0))
         .theme(|_| Theme::Light)
+        .subscription(App::subscription)
+        .default_font(iced::Font::with_name("Inter"))
         .run()
 }
 
@@ -73,6 +76,8 @@ enum Message {
     CancelDelete,
     OperationFinished(Result<String, String>),
     RecentRecorded,
+    WatcherBatch(ChangeBatch),
+    WatcherFailed(String),
 }
 
 #[derive(Debug, Clone)]
@@ -99,6 +104,10 @@ struct App {
 }
 
 impl App {
+    fn subscription(&self) -> Subscription<Message> {
+        Subscription::run_with(self.vault_root.clone(), watch_vault_stream)
+    }
+
     fn boot() -> (Self, Task<Message>) {
         let vault_root = default_vault_root();
         let (catalog, initial_status) = match Catalog::open(default_catalog_path()) {
@@ -221,6 +230,66 @@ impl App {
                 Task::none()
             }
             Message::RecentRecorded => Task::none(),
+            Message::WatcherFailed(error) => {
+                self.status = format!("Filesystem watcher reconnecting: {error}");
+                Task::none()
+            }
+            Message::WatcherBatch(batch) => {
+                let Some(catalog) = self.catalog.clone() else {
+                    self.status = String::from("Filesystem watcher is active, but the catalog is unavailable.");
+                    return Task::none();
+                };
+                let root = self.vault_root.clone();
+                let directory = self.current_dir.clone();
+                let search = self.search.clone();
+                let section = self.section;
+                self.loading = true;
+                Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            let now = unix_time_ms();
+                            for change in batch.changes {
+                                match change {
+                                    FsChange::Upsert { path } => {
+                                        catalog
+                                            .record_upsert(&root, &path, now)
+                                            .map_err(|error| error.to_string())?;
+                                    }
+                                    FsChange::Remove { path } => {
+                                        catalog
+                                            .record_remove(&path, now)
+                                            .map_err(|error| error.to_string())?;
+                                    }
+                                    FsChange::Rename { from, to } => {
+                                        catalog
+                                            .rename_prefix(&from, &to)
+                                            .map_err(|error| error.to_string())?;
+                                    }
+                                }
+                            }
+                            if batch.rescan_required {
+                                catalog
+                                    .append_change(JournalOperation::Rescan, None, None, now)
+                                    .map_err(|error| error.to_string())?;
+                                catalog
+                                    .scan_root(&root)
+                                    .map_err(|error| error.to_string())?;
+                            }
+                            load_catalog_sync(
+                                &catalog,
+                                &root,
+                                &directory,
+                                &search,
+                                section,
+                                false,
+                            )
+                        })
+                        .await
+                        .map_err(|error| error.to_string())?
+                    },
+                    Message::FilesLoaded,
+                )
+            }
             Message::ToggleFavorite(path, starred) => {
                 let Some(catalog) = self.catalog.clone() else {
                     self.status = String::from("The local metadata catalog is unavailable.");
@@ -409,14 +478,25 @@ impl App {
                     return Task::none();
                 };
                 let root = self.vault_root.clone();
+                let catalog = self.catalog.clone();
+                let journal_path = normalize_path(Path::new(&path));
                 self.confirm_delete = false;
                 self.loading = true;
                 Task::perform(
                     async move {
-                        let vault = LocalVault::open(root)
+                        let vault = LocalVault::open(&root)
                             .await
                             .map_err(|error| error.to_string())?;
-                        vault.remove(path).await.map_err(|error| error.to_string())?;
+                        vault.remove(&path).await.map_err(|error| error.to_string())?;
+                        if let Some(catalog) = catalog {
+                            tokio::task::spawn_blocking(move || {
+                                catalog
+                                    .record_remove(&journal_path, unix_time_ms())
+                                    .map_err(|error| error.to_string())
+                            })
+                            .await
+                            .map_err(|error| error.to_string())??;
+                        }
                         Ok::<_, String>(String::from("Item deleted."))
                     },
                     Message::OperationFinished,
@@ -454,11 +534,18 @@ impl App {
     }
 
     fn sidebar(&self) -> Element<'_, Message> {
-        let nav_button = |label: &'static str, symbol: &'static str, section: Section, active: bool| {
-            button(row![text(symbol).size(16), text(label).size(13)].spacing(12))
-                .width(Length::Fill)
-                .style(if active { button::secondary } else { button::text })
-                .on_press(Message::SectionChanged(section))
+        let nav_button = |label: &'static str, icon_path: &'static str, section: Section, active: bool| {
+            button(
+                row![
+                    icon(icon_path, 16.0, Color::from_rgb8(111, 119, 131)),
+                    text(label).size(13),
+                ]
+                .align_y(Alignment::Center)
+                .spacing(12),
+            )
+            .width(Length::Fill)
+            .style(if active { button::secondary } else { button::text })
+            .on_press(Message::SectionChanged(section))
         };
 
         let storage_card = container(
@@ -488,7 +575,7 @@ impl App {
         container(
             column![
                 row![
-                    container(text("C").size(18).color(Color::WHITE))
+                    container(icon("assets/icons/cloud.svg", 22.0, Color::WHITE))
                         .padding([7, 11])
                         .style(|_| {
                             container::Style::default()
@@ -511,19 +598,19 @@ impl App {
                     .color(Color::from_rgb8(133, 140, 150)),
                 nav_button(
                     "All Files",
-                    "▦",
+                    "assets/icons/files.svg",
                     Section::AllFiles,
                     self.section == Section::AllFiles,
                 ),
                 nav_button(
                     "Recents",
-                    "◷",
+                    "assets/icons/clock.svg",
                     Section::Recents,
                     self.section == Section::Recents,
                 ),
                 nav_button(
                     "Favorites",
-                    "☆",
+                    "assets/icons/star.svg",
                     Section::Favorites,
                     self.section == Section::Favorites,
                 ),
@@ -587,9 +674,16 @@ impl App {
             text_input("Search your drive", &self.search)
                 .on_input(Message::SearchChanged)
                 .width(Length::Fixed(245.0)),
-            button(text("Add files").size(12))
-                .style(button::primary)
-                .on_press(Message::PickFiles),
+            button(
+                row![
+                    icon("assets/icons/upload.svg", 15.0, Color::WHITE),
+                    text("Add files").size(12),
+                ]
+                .align_y(Alignment::Center)
+                .spacing(8),
+            )
+            .style(button::primary)
+            .on_press(Message::PickFiles),
         ]
         .align_y(Alignment::Center)
         .spacing(12);
@@ -755,11 +849,7 @@ impl App {
 
     fn file_row(&self, entry: &CatalogEntry) -> Element<'_, Message> {
         let is_selected = self.selected.as_deref() == Some(entry.relative_path.as_str());
-        let icon = if entry.is_directory {
-            "▰"
-        } else {
-            file_symbol(&entry.name)
-        };
+        let icon_path = file_icon_path(&entry.name, entry.is_directory);
         let label = if entry.is_directory {
             "Folder"
         } else {
@@ -773,10 +863,7 @@ impl App {
 
         let row_button = button(
             row![
-                text(icon)
-                    .size(18)
-                    .width(Length::Fixed(28.0))
-                    .color(Color::from_rgb8(66, 132, 228)),
+                icon(icon_path, 19.0, Color::from_rgb8(66, 132, 228)),
                 column![
                     text(entry.name.clone())
                         .size(13)
@@ -849,13 +936,11 @@ impl App {
                 text("DETAILS")
                     .size(10)
                     .color(Color::from_rgb8(140, 147, 157)),
-                text(if entry.is_directory {
-                    "▰"
-                } else {
-                    file_symbol(&entry.name)
-                })
-                .size(34)
-                .color(Color::from_rgb8(67, 132, 226)),
+                icon(
+                    file_icon_path(&entry.name, entry.is_directory),
+                    32.0,
+                    Color::from_rgb8(67, 132, 226),
+                ),
                 text(entry.name.clone())
                     .size(16)
                     .color(Color::from_rgb8(35, 40, 49)),
@@ -949,6 +1034,56 @@ impl App {
             .style(card_style)
             .into()
     }
+}
+
+enum WatchStreamState {
+    Start(PathBuf),
+    Retry(PathBuf),
+    Active(PathBuf, VaultWatcher, WatchReceiver),
+}
+
+fn watch_vault_stream(root: &PathBuf) -> impl iced::futures::Stream<Item = Message> + Send + 'static {
+    use iced::futures::stream;
+
+    stream::unfold(WatchStreamState::Start(root.clone()), |state| async move {
+        match state {
+            WatchStreamState::Start(root) => match VaultWatcher::watch(&root, 512) {
+                Ok((watcher, mut receiver)) => match receiver.recv_batch().await {
+                    Some(batch) => Some((
+                        Message::WatcherBatch(batch),
+                        WatchStreamState::Active(root, watcher, receiver),
+                    )),
+                    None => Some((
+                        Message::WatcherFailed(String::from("watch stream closed")),
+                        WatchStreamState::Retry(root),
+                    )),
+                },
+                Err(error) => Some((
+                    Message::WatcherFailed(error.to_string()),
+                    WatchStreamState::Retry(root),
+                )),
+            },
+            WatchStreamState::Retry(root) => {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                Some((
+                    Message::WatcherFailed(String::from("retrying watcher startup")),
+                    WatchStreamState::Start(root),
+                ))
+            }
+            WatchStreamState::Active(root, watcher, mut receiver) => {
+                match receiver.recv_batch().await {
+                    Some(batch) => Some((
+                        Message::WatcherBatch(batch),
+                        WatchStreamState::Active(root, watcher, receiver),
+                    )),
+                    None => Some((
+                        Message::WatcherFailed(String::from("watch stream closed")),
+                        WatchStreamState::Retry(root),
+                    )),
+                }
+            }
+        }
+    })
 }
 
 async fn load_catalog(
@@ -1085,6 +1220,35 @@ fn valid_item_name(name: &str) -> bool {
         && !name.contains('\0')
 }
 
+fn icon(
+    path: &'static str,
+    size: f32,
+    color: Color,
+) -> iced::widget::Svg<'static> {
+    let file_name = Path::new(path)
+        .file_name()
+        .unwrap_or_default()
+        .to_owned();
+    let resolved = env::var_os("CLOUD_ASSET_DIR")
+        .map(PathBuf::from)
+        .map(|directory| directory.join(&file_name))
+        .or_else(|| {
+            let executable = env::current_exe().ok()?;
+            let bundled = executable
+                .parent()?
+                .join("assets")
+                .join("icons")
+                .join(&file_name);
+            bundled.exists().then_some(bundled)
+        })
+        .unwrap_or_else(|| PathBuf::from(path));
+
+    iced::widget::Svg::from_path(resolved)
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .style(move |_, _| iced::widget::svg::Style { color: Some(color) })
+}
+
 fn card_style(_: &Theme) -> container::Style {
     container::Style::default()
         .background(Color::WHITE)
@@ -1107,7 +1271,11 @@ fn row_style(_: &Theme) -> container::Style {
         )
 }
 
-fn file_symbol(name: &str) -> &'static str {
+fn file_icon_path(name: &str, is_directory: bool) -> &'static str {
+    if is_directory {
+        return "assets/icons/folder.svg";
+    }
+
     match Path::new(name)
         .extension()
         .and_then(|value| value.to_str())
@@ -1115,15 +1283,12 @@ fn file_symbol(name: &str) -> &'static str {
         .to_ascii_lowercase()
         .as_str()
     {
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => "▧",
-        "mp4" | "mov" | "mkv" => "▶",
-        "mp3" | "wav" | "flac" => "♫",
-        "pdf" => "▤",
-        "zip" | "7z" | "rar" | "tar" | "gz" => "▱",
-        "rs" | "py" | "js" | "ts" | "go" | "toml" | "json" => "</>",
-        "md" | "txt" | "doc" | "docx" => "≡",
-        "csv" | "xls" | "xlsx" => "▦",
-        _ => "◫",
+        "pdf" | "doc" | "docx" | "txt" | "md" | "csv" | "xls" | "xlsx" => {
+            "assets/icons/files.svg"
+        }
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => "assets/icons/file-image.svg",
+        "mp4" | "mov" | "mkv" | "mp3" | "wav" | "flac" => "assets/icons/files.svg",
+        _ => "assets/icons/files.svg",
     }
 }
 

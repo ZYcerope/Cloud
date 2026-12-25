@@ -46,6 +46,9 @@ jobs:
           mkdir -p dist
           cp target/${{ matrix.target }}/release/cloud-desktop dist/
           cp target/${{ matrix.target }}/release/cloud-server dist/
+          mkdir -p dist/assets/icons
+          cp assets/icons/*.svg dist/assets/icons/
+          cp assets/icons/README.md assets/icons/THIRD_PARTY_LICENSE.txt dist/assets/icons/
           tar -czf cloud-${{ matrix.suffix }}.tar.gz -C dist .
       - name: Stage Windows binaries
         if: runner.os == 'Windows'
@@ -54,6 +57,9 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/${{ matrix.target }}/release/cloud-desktop.exe dist/
           Copy-Item target/${{ matrix.target }}/release/cloud-server.exe dist/
+          New-Item -ItemType Directory -Force dist/assets/icons | Out-Null
+          Copy-Item assets/icons/*.svg dist/assets/icons/
+          Copy-Item assets/icons/README.md, assets/icons/THIRD_PARTY_LICENSE.txt dist/assets/icons/
           Compress-Archive -Path dist/* -DestinationPath cloud-${{ matrix.suffix }}.zip
       - uses: actions/upload-artifact@v7.0.2
         with:

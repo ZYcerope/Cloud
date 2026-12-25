@@ -2,18 +2,21 @@
 
 ## Version policy
 
-Use Semantic Versioning. Pre-1.0 releases may change public interfaces. Keep workspace package versions aligned unless a crate is intentionally versioned independently.
+Use Semantic Versioning for published artifacts. Keep workspace package versions aligned unless a crate is intentionally versioned independently.
+
+The 0.1.3 label is retained for this requested development branch. Before publishing to crates.io or creating a stable public release, normalize the version sequence to valid SemVer progression and review package compatibility.
 
 ## Release checklist
 
-1. Update every changed crate version and `CHANGELOG.md`.
-2. Run format, clippy, tests and dependency/license checks.
-3. Build the desktop and server on Linux, macOS and Windows.
-4. Capture benchmark results for storage or transfer changes.
-5. Inspect generated artifacts and checksums.
-6. Create an annotated tag such as `v0.1.2`.
-7. Publish release notes describing implemented features and limitations.
-8. Publish crates only after package names are available and `CARGO_REGISTRY_TOKEN` is configured.
+1. Update workspace/crate versions and `CHANGELOG.md`.
+2. Run format, Clippy, unit tests, dependency/license checks and security scans.
+3. Build desktop/server targets on Linux, macOS and Windows.
+4. Capture benchmark results for watcher, storage, crypto and preview changes.
+5. Test watcher recovery, SQLite crash recovery, retry replay and key-context substitution.
+6. Inspect generated artifacts and checksums.
+7. Create an annotated tag only after the branch is validated and merged.
+8. Publish release notes describing implemented features and limitations.
+9. Publish crates only after package names are available and registry credentials are configured.
 
 ## GitHub workflows
 

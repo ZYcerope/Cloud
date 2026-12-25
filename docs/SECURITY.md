@@ -2,47 +2,58 @@
 
 ## Status
 
-Cloud 0.3.0 is a local-drive engineering milestone, not a hosted multi-user service. The desktop stores file contents in a per-user local vault and file metadata in a per-user SQLite database. The standalone HTTP service exposes health/status diagnostics only.
+Cloud 0.1.3 is a local-drive and sync-security foundation, not a hosted multi-user service. File contents remain in a per-user vault and local metadata/journal state is stored in SQLite. The standalone HTTP service exposes health/status diagnostics only.
 
-Do not bind the preview service to a public interface or expose it directly to the internet. No account authentication, remote object upload, sharing permissions or production authorization layer exists.
+Do not bind the preview service to a public interface or expose it directly to the internet. No production account provider, remote object upload, sharing ACL or authorization API exists.
 
-## Current safeguards
+## Current safeguards and primitives
 
-- Vault-relative paths reject absolute paths and parent traversal.
-- The vault root is canonicalized before local file operations.
-- Directory enumeration and catalog scans skip symbolic links rather than following them.
-- Parent directories are canonicalized and checked against the vault root before writes and file operations.
-- Imports reject existing destinations to avoid accidental overwrite.
-- File imports use temporary siblings, bounded streaming copy, flush and final rename.
-- Deletion of directories is non-recursive; non-empty folders are preserved.
-- Catalog reconciliation commits complete generations transactionally. A failed scan does not delete the last known-good metadata snapshot.
-- Database statements are parameterized; the application does not concatenate user search strings into SQL syntax.
-- The sync command queue is bounded.
+- Vault-relative paths reject absolute paths, traversal and control characters.
+- Directory enumeration and catalog scans skip symbolic links.
+- Filesystem watcher overflow and ambiguous renames request reconciliation rather than silently dropping changes.
+- Watcher upsert/remove/rename metadata and journal records are committed transactionally.
+- The journal uses stable operation IDs and can recover entries stranded in-flight after a crash.
+- Queue capacity, retry attempts, event batches, image input bytes/pixels and thumbnail cache size are bounded. The image decoder's allocation limit is best-effort for some codecs, so it is not treated as the only memory boundary.
+- SQL uses parameterized statements.
+- XChaCha20-Poly1305 primitives authenticate file chunks against account, item, revision and chunk index.
+- Per-file keys can be wrapped by a separate account/device wrapping key and are zeroized when dropped.
+- PKCE state and nonce helpers are available; credential storage uses an OS credential-store adapter.
+- Access tokens and refresh tokens are not stored in SQLite by the credential-store adapter.
 
 ## Important limitations
 
-The local vault and metadata catalog are intended for the application's per-user data directory, not as a hardened sandbox against a hostile process running with the same operating-system account. Filesystem path checks can be subject to time-of-check/time-of-use races if another process actively replaces directories during an operation. This must be addressed before Cloud accepts untrusted concurrent writers or shared vault roots.
+The OIDC module is not yet a full authentication client. Provider discovery, browser launch, token exchange, ID-token signature/issuer/audience/expiry/nonce validation, refresh rotation and server-side authorization are not integrated.
 
-The SQLite catalog is not encrypted by the application. Filesystem permissions provided by the operating system protect the per-user directory. Do not store data in a shared or untrusted account profile.
+The encryption crate provides reusable AEAD and key-wrapping primitives. It is **not yet a complete end-to-end encryption product**:
+- no account root-key or device-key hierarchy;
+- no device-to-device key envelope exchange;
+- no key recovery, rotation or lost-device recovery flow;
+- no encrypted name/metadata format;
+- no independently reviewed key lifecycle;
+- no complete encrypted upload/download worker.
 
-Checksums detect content changes and transfer corruption; they do not encrypt data or authenticate a sender.
+Do not advertise zero-knowledge storage or claim the service operator cannot read user files until the full key-management design has been implemented and independently reviewed.
+
+The local vault and SQLite catalog are intended for a per-user application-data directory, not as a hardened sandbox against a hostile process running with the same OS account. Filesystem path checks can be subject to time-of-check/time-of-use races if another process replaces parent directories during an operation. SQLite metadata and thumbnails are not encrypted by the application.
+
+Checksums detect changes and transfer corruption; they do not encrypt data or authenticate a sender.
 
 ## Required before remote sync
 
-- TLS on every network boundary.
-- Strong account authentication and per-object authorization.
+- OIDC token validation and device enrollment with revocable credentials.
+- TLS on every network boundary and strict per-object authorization.
 - Short-lived, narrowly scoped upload/download capabilities.
-- Server-side size, path, chunk-index and digest validation.
-- Authenticated encryption at rest and a reviewed client-side encryption design.
+- Server-side size, path, chunk-index, digest, namespace and quota validation.
+- Authenticated encryption at rest and reviewed client-side key recovery.
 - Key rotation, device revocation and safe recovery flows.
 - Replay protection, rate limits, quotas and abuse controls.
-- Immutable version identifiers and conflict-safe mutations.
+- Immutable revision IDs and conflict-safe mutations.
 - Audit events for device, sharing and permission changes.
 - Dependency scanning, fuzzing, penetration testing and independent review.
 
 ## Data handling
 
-Never log file contents, access tokens, private keys or raw encryption material. Diagnostics should use opaque identifiers and redact user-controlled paths wherever possible.
+Never log file contents, access/refresh tokens, private keys or raw encryption material. Diagnostics should use opaque identifiers and redact user-controlled paths wherever possible.
 
 ## Reporting
 

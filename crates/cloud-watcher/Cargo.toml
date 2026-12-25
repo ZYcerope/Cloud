@@ -1,0 +1,13 @@
+[package]
+name = "cloud-watcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Bounded cross-platform filesystem watcher and debounced change batches"
+
+[dependencies]
+notify.workspace = true
+thiserror.workspace = true
+tokio.workspace = true

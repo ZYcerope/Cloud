@@ -2,12 +2,13 @@
 
 ## Goals
 
-1. Keep UI, domain logic, persistence, local storage and network protocols independently testable.
-2. Keep file contents on disk and use metadata-only database queries for navigation.
-3. Process large files as streams and apply bounded concurrency.
-4. Make data integrity, cancellation and recovery explicit.
-5. Keep provider-specific behavior behind adapters.
-6. Avoid a mandatory JavaScript runtime in the desktop application.
+1. Keep UI, domain logic, persistence, local storage, cryptography and network protocols independently testable.
+2. Keep file contents off the metadata database and UI rendering path.
+3. Process large files as bounded streams and apply backpressure.
+4. Persist local mutation intent before handing work to an in-memory queue.
+5. Treat filesystem events as hints and recover from overflow or process sleep.
+6. Keep identity, device, object revision and encryption-key lifecycles separate.
+7. Avoid a mandatory JavaScript runtime in the desktop application.
 
 ## Runtime layers
 
@@ -16,84 +17,105 @@ flowchart TB
   subgraph Desktop
     VIEW["Iced view layer"]
     STATE["Application state"]
+    WATCH["cloud-watcher"]
+    BATCH["Debounce / coalesce"]
     CATALOG["cloud-catalog"]
-    SQLITE["SQLite WAL"]
-    VIEW --> STATE --> CATALOG --> SQLITE
+    SQLITE["SQLite WAL + durable journal"]
+    VIEW --> STATE
+    WATCH --> BATCH --> CATALOG --> SQLITE
     STATE --> VAULT["cloud-storage"]
     VAULT --> FS["Local filesystem"]
-    STATE --> QUEUE["cloud-sync"]
+    STATE --> PREVIEW["cloud-preview"]
+    STATE --> CRYPTO["cloud-crypto"]
+    SQLITE --> SCHED["cloud-sync scheduler"]
+    SCHED --> QUEUE["Bounded in-memory queue"]
   end
-  subgraph Shared Rust crates
-    CORE["cloud-core · BLAKE3 / chunks"]
+  subgraph Shared contracts
     WIRE["cloud-protocol"]
+    AUTH["cloud-auth · PKCE + keyring"]
   end
-  subgraph Future service boundary
-    HTTP["Axum HTTP boundary"]
-    AUTH["Authentication"]
-    META["Remote metadata + revision log"]
-    BLOB["Object storage adapter"]
-    HTTP --> AUTH --> META --> BLOB
+  subgraph Future remote service
+    HTTP["Axum API"]
+    AUTHZ["Authentication + authorization"]
+    META["Metadata / immutable revisions"]
+    BLOB["Encrypted object storage"]
+    HTTP --> AUTHZ --> META --> BLOB
   end
-  STATE --> CORE
-  QUEUE -. "future transport" .-> WIRE
+  QUEUE -. "future transfer worker" .-> WIRE
   WIRE -. "future API" .-> HTTP
 ```
 
-## Local catalog
+## Filesystem watcher and reconciliation
 
-The `cloud-catalog` crate stores metadata, not file bytes. SQLite uses WAL journaling, a bounded cache, indexed parent/name lookup, recent timestamps and a favorites flag.
+`cloud-watcher` uses the platform-selected backend from `notify` and watches the local vault recursively. It filters access-only signals and Cloud internal temporary files, normalizes paths to vault-relative names, and maps create/modify/remove/rename events to small domain records.
 
-The catalog currently performs a complete filesystem reconciliation on startup and after explicit refresh or file mutations. A scan uses a generation token inside one transaction:
+The watcher uses a bounded channel. A 250 ms debounce window coalesces bursts before producing a batch. If the channel fills, the native callback sets an overflow flag; the consumer emits a `rescan_required` batch instead of pretending no event was lost. An ambiguous rename also requests a rescan. The desktop runs this as an Iced subscription, with worker/database work in a blocking task.
 
-1. Walk the vault without following symbolic links.
-2. Upsert paths and metadata while retaining existing row IDs, favorites and recent timestamps for unchanged paths.
-3. Remove rows that were not seen in the completed scan.
-4. Commit the snapshot atomically.
+Native watcher events are not authoritative. Files can change while the app sleeps, a native event queue can overflow, or a backend can report a partial rename. Explicit refresh, startup scan and overflow recovery perform a complete transactional scan. A native watcher should never be used as the only source of truth.
 
-If traversal fails, the transaction rolls back and the previous complete catalog remains visible. UI-triggered scans and SQLite work run in a blocking worker, not inside the immediate Iced update handler.
+## Local catalog and journal
 
-A rename updates the path prefix in the same metadata catalog so directory descendants keep their IDs, favorite flags and recent timestamps. The catalog can be rebuilt from the vault, but rebuilding metadata is not a destructive file operation.
+The `cloud-catalog` crate stores names, paths, timestamps, sizes, stable IDs, Favorites, Recents and sync metadata. SQLite uses WAL journaling and indexes for parent/name, recent activity and favorite lookups. File bytes are never stored in SQLite.
 
-## Local storage and imports
+The journal stores:
+- monotonic local sequence number;
+- stable opaque operation ID;
+- operation type (upsert, remove, rename or rescan);
+- vault-relative source/target paths;
+- state, attempt count, retry deadline and bounded error message;
+- creation timestamp.
 
-The local vault owns filesystem paths. Imports use bounded streaming copy through a temporary sibling and install the destination only after writing completes. Existing destinations are rejected instead of silently overwritten. Directory enumeration skips symlinks and limits a snapshot to 2,000 entries. Empty directories can be removed, while non-empty directories are deliberately preserved.
+Watcher upserts/removals and catalog changes are committed in the same SQLite transaction as their journal record. A rename updates the path prefix and records the journal entry in one transaction. If the process exits while an entry is `in_flight`, startup recovery returns it to `pending`. This avoids losing a queued operation when an in-memory channel disappears.
 
-## Future sync data path
+The journal never stores file bytes, access tokens or encryption keys. Paths are validated as relative paths and never used as remote object-store keys.
 
-### Upload
+## Scheduler and transfer boundary
 
-1. Reconcile local filesystem events into durable metadata and a change journal.
-2. Open the source as a bounded asynchronous stream.
-3. Divide the stream into chunks and compute BLAKE3 digests.
-4. Request or resume an upload session and obtain missing chunk ranges.
-5. Send chunks with a bounded in-flight window.
-6. Verify the assembled object hash before committing a new immutable revision.
+`cloud-sync` reads due journal records in sequence order, claims them, and sends them through a bounded Tokio MPSC channel. A full channel applies backpressure. If the queue is closed, a claimed entry returns to retry with a deterministic exponential delay and per-operation jitter. A maximum-attempt policy prevents permanent errors from retrying forever.
 
-### Download
+The in-memory queue is not the durable source of truth; SQLite is. A future transfer worker must:
+1. resolve the operation's immutable base revision;
+2. check cancellation and account/device authorization;
+3. prepare a manifest and chunk digest list;
+4. stream encrypted chunks within a configured byte/concurrency budget;
+5. verify each object and server revision;
+6. mark the journal operation committed only after a remote commit response;
+7. preserve both local and remote changes on a revision conflict.
 
-1. Resolve the remote item ID to immutable metadata.
-2. Download missing chunks into temporary files.
-3. Verify chunk and full-object digests.
-4. Flush the completed temporary file.
-5. Rename it into the vault only after verification.
+The remote transfer worker and remote service are not implemented in 0.1.3.
 
-These remote steps are future architecture, not implemented 0.3.0 behavior.
+## Encryption
 
-## Concurrency policy
+`cloud-crypto` uses XChaCha20-Poly1305. Each object revision uses a random file data-encryption key (DEK); each chunk has its own random 24-byte nonce and authenticates the account ID, item ID, immutable revision ID and chunk index as associated data. The 8 MiB plaintext chunk cap is a memory-safety boundary, not a speed claim.
 
-- No unbounded task spawning for file transfers or scans.
-- Directory snapshots have a fixed upper bound.
-- Disk scanning and SQLite access run on a blocking worker.
-- Queue capacity and in-flight chunk count are explicit configuration.
-- Every future transfer must support cancellation and retry boundaries.
-- CPU-heavy hashing must be measured before introducing extra worker pools.
+The DEK can be wrapped by a separate account/device wrapping key. Wrapping-key storage, device-to-device key envelopes, account recovery, key rotation and metadata encryption remain to be designed and reviewed. Authentication and encryption are separate: an OIDC access token does not decrypt a file, and a file hash is not proof of identity.
+
+## Identity and device model
+
+`cloud-auth` contains PKCE state/nonce/verifier and a native credential-store adapter. It does not yet perform provider discovery, open the browser, exchange authorization codes, validate provider signing keys or enroll a device with a remote service. The wire models in `cloud-protocol` define account/device records, but the service has no account API yet.
+
+Access and refresh tokens belong in the OS credential store, never SQLite or ordinary configuration files. A future server must verify OIDC ID tokens (issuer, audience, signature, expiry and nonce) and authorize every object operation.
+
+## Preview and thumbnail pipeline
+
+`cloud-preview` decodes local image files with input, dimension and decoder-allocation limits, writes WebP thumbnails to a content-digest-keyed local cache, and prunes the cache to a configured byte budget. The cache is a derived local asset and can be rebuilt. It is not a remote thumbnail service and is not yet integrated into the desktop grid preview.
+
+## Future OS integration
+
+A native watcher alone does not provide the full iCloud experience:
+- macOS needs a File Provider extension to expose remote placeholders and hydration to other apps.
+- Windows needs Cloud Files API integration for placeholder files and hydration.
+- Linux needs a deliberate GVfs/FUSE/desktop integration strategy.
+
+Those platform-specific providers are adapters over the same catalog, journal and transfer engine; they are not part of the current 0.1.3 milestone.
 
 ## Current limitations
 
-- The desktop is a usable local drive, not yet a hosted cloud service.
-- Filesystem reconciliation is scan-based, not watcher-driven incremental indexing.
-- File content previews, thumbnails and virtualized large-directory rendering are not implemented.
-- The server is still a health/status shell; authentication, remote metadata, object storage and remote transfer routes are absent.
-- SQLite metadata is local and is not encrypted by the application.
+- The desktop is a usable local drive with event-driven metadata maintenance, not a hosted cloud service.
+- Remote accounts, device enrollment, metadata API, object storage and network transfers are absent.
+- Share links, ACL enforcement, revision history retention and restore APIs are not implemented.
+- The current encryption module provides primitives, not a finished E2EE key lifecycle.
+- File previews and thumbnails are not yet surfaced inside the desktop UI.
+- The diagnostics HTTP service has no authentication and must remain loopback-only.
 
-Architecture diagrams describe both implemented components and explicitly marked future boundaries.
+Architecture diagrams describe implemented components and clearly marked future boundaries.

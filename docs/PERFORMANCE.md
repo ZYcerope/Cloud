@@ -4,65 +4,68 @@
 
 Cloud optimizes for stable latency, bounded memory and predictable throughput rather than a single synthetic maximum.
 
-No claim that Cloud is faster than iCloud, Windows Explorer or another file manager is made until equivalent workloads are measured on equivalent hardware.
+No claim that Cloud is faster than iCloud, Syncthing, Seafile or another file manager is made until equivalent workloads are measured on equivalent hardware.
 
-## Current choices
+## Current resource limits
+
+| Area | Bound | Rationale |
+|---|---:|---|
+| Watcher MPSC channel | 512 messages in the desktop subscription | Prevent an unbounded event backlog |
+| Debounce window | 250 ms | Coalesce bursty save/rename events |
+| Watcher output batch | 2,048 changes | Convert large bursts into a full reconciliation |
+| Catalog result snapshot | 2,000 rows | Bound metadata allocation and UI layout |
+| Indexed vault entries | 1,000,000 | Fail safely rather than allow an unbounded catalog scan |
+| AEAD plaintext chunk | 8 MiB | Bound per-chunk encryption buffers |
+| Thumbnail source file | 32 MiB | Reject large/untrusted image inputs |
+| Thumbnail source dimensions | 4,096 px maximum side and 16 million pixels total | Reject unusually large images before full decode |
+| Thumbnail target | 512 px maximum dimension | Keep preview derivatives compact |
+| Thumbnail cache | 256 MiB | Prevent unbounded disk growth |
+| Journal scheduler batch | 1,000 rows | Bound dispatch work per pass |
+| Journal retry budget | 12 attempts, capped 15 minutes | Avoid permanent retry storms |
+
+These are current implementation constants, not measured optimal values.
+
+## Current design choices
 
 | Choice | Rationale | Trade-off |
 |---|---|---|
-| Tokio asynchronous file operations | Keeps disk work away from immediate UI updates | Async task overhead must be bounded |
-| SQLite WAL | Allows readers while writes are appended to the WAL | Requires checkpoint policy and disk-space monitoring |
-| Indexed parent/name lookup | Fast folder views and name search without reading file bodies | Full-text and locale-aware search may need a dedicated index later |
-| 2,000-entry catalog snapshots | Bounds metadata allocations and UI layout work | Huge folders need paging/virtualization |
-| Blocking worker for scans/SQLite | Avoids blocking the Iced update loop | Worker scheduling and cancellation must be measured |
-| 1 MiB checksum buffer | Keeps whole-file hashing memory constant | May not be optimal for every storage device |
-| 8 MiB initial transfer chunk | Tuning baseline for future remote transfers | Needs measurement across networks |
+| Native filesystem watcher | Low-latency hints for local changes | Platform events can be coalesced, lost or ambiguous |
+| Full scan on overflow | Restores correctness after lost native events | A scan can be expensive for a very large vault |
+| SQLite WAL | Fast local queries while writes are appended to the WAL | Needs checkpoint/disk-space monitoring |
+| Durable journal | Work survives UI/process restarts | Requires compaction and retention policy |
 | Bounded MPSC queue | Backpressure protects memory | Producers wait when workers are saturated |
-| Streaming import | Avoids loading complete files into memory | Throughput depends on storage and copy buffer |
-| BLAKE3 | Fast integrity digest with streaming API | Digest is not encryption |
+| 8 MiB independent AEAD chunks | Bounded crypto memory and retry granularity | Nonce/tag/manifest overhead and chunk-size tuning |
+| WebP thumbnails | Compact local derivatives | Encoding/decoding consumes CPU |
 | Thin LTO | Release optimization without maximum link-time cost | Longer release builds |
 
-## Catalog behavior
+## No invented benchmarks
 
-The catalog stores names, paths, timestamps, sizes, flags and stable IDs only. It never stores file contents. Startup reconciliation walks the vault and commits a new metadata generation in one SQLite transaction. Navigation, search, Favorites and Recents query the metadata database without re-reading file bodies.
+There are no measured performance results for the new watcher, journal scheduler, AEAD or thumbnail pipeline yet. Benchmark results must record:
+- CPU model, core count, RAM and OS;
+- filesystem and drive model;
+- dataset file count, size distribution and directory depth;
+- cold/warm cache conditions;
+- event-to-catalog latency and scan duration;
+- journal append/claim/dispatch p50/p95;
+- encrypted and decrypted MiB/s at 1/2/4 workers;
+- thumbnail decode/encode latency and cache hit ratio;
+- peak RSS and UI frame pacing;
+- compiler, build profile and lockfile hash.
 
-A full scan is intentionally performed at startup and after file mutations or explicit refresh. Filesystem watcher-based incremental reconciliation is not included yet, so scan latency on very large vaults must be measured before promising instant background indexing.
-
-## Benchmark protocol
-
-Run benchmarks on a named machine and record CPU model, core count, RAM, operating system, filesystem, drive model, file-set distribution, cache state, concurrency, chunk size, read/write throughput, scan duration, query p50/p95 latency, peak RSS, compiler version, build profile and lockfile hash.
-
-Do not compare a warm page-cache read against a cold physical read. Do not publish a single throughput number without the dataset and environment.
+Do not compare a warm page-cache read against a cold physical read. Do not publish a single throughput figure without the dataset and environment.
 
 ## Required benchmark groups
 
-1. Small-file enumeration (1k / 10k / 100k entries).
-2. Full catalog scan (1k / 10k / 100k entries).
-3. Search query latency with different vault sizes.
-4. Directory rendering (100 / 1k / 2k visible items).
-5. Sequential streamed import and read (1 GiB / 10 GiB test data).
-6. Concurrent independent streams (1 / 2 / 4 / 8 workers).
-7. Hash throughput for BLAKE3 versus baseline.
-8. Memory stability under long-running transfers.
-9. UI frame pacing during indexing and background transfer.
-
-## Memory budget
-
-The transfer engine should use a bounded number of chunk buffers. A useful upper-bound estimate is:
-
-`in_flight_chunks × chunk_size + hash_buffers + metadata_cache + runtime_overhead`
-
-For example, four 8 MiB chunks reserve roughly 32 MiB before the rest of the process. Concurrency must be configured, not inferred from file count.
-
-The catalog caps result snapshots at 2,000 rows and configures a modest SQLite page cache. The vault file contents are not loaded to paint a list row. A cap is a safety bound, not a substitute for virtualized rendering when very large folders become a supported workload.
-
-## Tooling
-
-- Capture raw JSON Lines benchmark records.
-- Run `python tools/benchmark_report.py results.jsonl` to produce a summary.
-- Keep raw results with the commit SHA and machine notes.
-- Profile before changing algorithms; optimize measured bottlenecks, not aesthetics.
+1. Watcher latency and event-burst coalescing (1k / 10k / 100k events).
+2. Overflow-triggered full reconciliation (1k / 10k / 100k files).
+3. Full catalog scan and indexed search.
+4. Journal append, claim, retry recovery and scheduler backpressure.
+5. Sequential AEAD encrypt/decrypt throughput at bounded chunk size.
+6. Streaming local import/read throughput.
+7. Thumbnail processing across dimensions and input formats.
+8. Memory stability during long-running watcher and transfer simulations.
+9. UI frame pacing during indexing and event bursts.
 
 ## Release gates
 
-A release that changes catalog or storage code should include scan duration, query latency, import throughput and peak memory measurements. Regressions must be investigated rather than hidden by changing the benchmark workload.
+A release that changes storage, journal, crypto or preview code should include before/after scan, query, dispatch, throughput, p95 latency and peak-memory measurements. Regressions must be investigated rather than hidden by changing the benchmark workload.

@@ -1,57 +1,49 @@
 # Changelog
 
-## [0.3.0] - 2026-12-25
+## [0.1.3] - 2026-12-25
 
 ### Added
-- Added a persistent SQLite metadata catalog using WAL journaling and explicit schema versioning.
-- Added transactional filesystem reconciliation that skips symlinks and retains the last complete metadata snapshot if a scan fails.
-- Added indexed global file-name search, persistent Favorites and recently selected files.
-- Added a 2,000-entry catalog result cap and storage usage statistics.
-- Moved catalog scans and database work to a blocking worker so large scans do not block the desktop update loop.
-- Preserved metadata IDs, Favorites and Recents when an item or folder path is renamed.
-- Added catalog tests for search, persistence, reconciliation, path rename and result limits.
+- Added a recursive cross-platform filesystem watcher with a bounded event channel.
+- Added event debounce/coalescing, ignored internal partial files and emitted explicit reconciliation requests on queue overflow or ambiguous rename events.
+- Added SQLite durable change journal rows with stable operation IDs, pending/in-flight/retry/committed/conflict/failed states and in-flight crash recovery.
+- Added atomic catalog-plus-journal operations for watcher upsert, removal and rename.
+- Added a bounded journal dispatch scheduler with deterministic exponential retry backoff and per-operation jitter.
+- Added XChaCha20-Poly1305 authenticated file/chunk encryption primitives, per-file key wrapping and key zeroization.
+- Added an 8 MiB maximum plaintext encryption chunk size so large-file clients can process bounded buffers.
+- Added OIDC PKCE state/nonce/verifier helpers and an OS credential-store adapter for access/refresh credentials.
+- Added a bounded local WebP thumbnail cache with source-size, decoder-dimension and cache-size limits.
+- Added protocol models for accounts, devices, immutable manifests, chunk descriptors, revisions, cursors and scoped share links.
+- Added Lucide SVG icons and preserved the upstream ISC/MIT license notices.
 
 ### Changed
-- Reworked the desktop library navigation to include All Files, Recents and Favorites.
-- Updated the sidebar storage summary and application status to describe local availability accurately.
-- Updated the project architecture, performance contract, security notes and roadmap.
+- Connected the desktop UI to the filesystem watcher as an Iced subscription.
+- Replaced several text glyphs with local SVG icons and set Inter as the preferred system font with platform fallback.
+- Updated architecture, security, performance, release and roadmap documentation.
 
 ### Limitations
-- Filesystem watcher-driven incremental indexing is not implemented; reconciliation is scan-based.
-- The standalone server remains diagnostics-only.
-- Remote accounts, multi-device synchronization, object storage, sharing and end-to-end encryption are not implemented.
-- No signed installer or production auto-updater is available.
+- No remote account service, OIDC provider configuration, token exchange, ID-token verification or device enrollment API is implemented.
+- The journal scheduler dispatches to a bounded local queue; no remote transfer worker or object-store adapter is implemented.
+- Encryption primitives are not yet a complete end-to-end encryption product. Key recovery, device key distribution, rotation and a reviewed recovery design remain unfinished.
+- Thumbnail generation exists as a crate primitive; the desktop preview/thumbnail UI integration is not complete.
+- Sharing/version models exist as protocol types only; no server routes, authorization, retention or restore implementation exists.
+- macOS File Provider, Windows Cloud Files and Linux placeholder filesystem integrations remain future work.
+- No signed installer, auto-updater or production service is available.
+
+## [0.3.0] - 2026-12-25
+
+- Earlier internal local-library milestone: SQLite catalog, persistent Favorites/Recents, global search and white desktop workspace.
 
 ## [0.2.0] - 2026-12-25
 
-### Added
-- Replaced the hard-coded preview file list with a real local-vault browser.
-- Added bounded directory enumeration and native multi-file import using streaming writes.
-- Added folder creation, rename, safe deletion, current-folder search and file details.
-- Added cross-platform per-user vault directory defaults.
+- Added local vault browsing, streaming imports, folder creation, rename and safe deletion.
 
 ## [0.1.2] - 2026-12-25
 
-### Updated
-- Pinned direct Rust dependencies to their latest verified stable releases.
-- Updated Go and Python toolchains to Go 1.27.5 and Python 3.15.3.
-- Updated GitHub Actions to current major releases.
-- Added weekly Dependabot updates for Cargo, Go modules and GitHub Actions.
-
-### Fixed
-- Migrated desktop boot and spacing widgets to the Iced 0.14 API.
-- Removed unused workspace package metadata that produced Cargo warnings.
+- Pinned direct Rust dependencies and updated Go, Python and GitHub Actions toolchains.
 
 ## [0.1.1] - 2026-12-25
 
-### Added
-- Initial Rust workspace and cross-platform desktop UI shell using Iced 0.14.
-- Streaming BLAKE3 checksum and fixed-size chunk digest primitives.
-- Local vault with relative-path validation and temporary-file writes.
-- Bounded sync command channel with explicit backpressure.
-- Axum health and service-status endpoints.
-- CI, release-build and manual package-publishing workflows.
-- Architecture, performance, API, security and release documentation.
+- Initial Rust workspace, desktop shell, streaming checksum, local vault primitives, bounded queue and diagnostics service.
 
 ## [0.1.0] - 2026-12-24
 
