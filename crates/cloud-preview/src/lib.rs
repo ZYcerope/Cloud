@@ -46,6 +46,10 @@ pub enum PreviewError {
     DimensionsTooLarge,
     #[error("cache key must be a 64-character hexadecimal content digest")]
     InvalidCacheKey,
+    #[error("source content does not match the supplied BLAKE3 digest")]
+    DigestMismatch,
+    #[error("thumbnail cache entry is not a regular file")]
+    UnsafeCacheEntry,
     #[error("preview dimensions must be greater than zero")]
     InvalidDimensions,
     #[error("filesystem error: {0}")]
@@ -89,11 +93,14 @@ impl ThumbnailCache {
         }
 
         let destination = self.cache_path(content_digest);
-        if destination.is_file() {
-            return Ok(destination);
+        match fs::symlink_metadata(&destination) {
+            Ok(metadata) if metadata.file_type().is_file() => return Ok(destination),
+            Ok(_) => return Err(PreviewError::UnsafeCacheEntry),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
         }
 
-        let mut file = File::open(source)?;
+        let file = File::open(source)?;
         let read_limit = self.config.max_input_bytes.saturating_add(1);
         let mut source_bytes = Vec::with_capacity(
             metadata.len().min(self.config.max_input_bytes) as usize,
@@ -102,6 +109,10 @@ impl ThumbnailCache {
         limited.read_to_end(&mut source_bytes)?;
         if source_bytes.len() as u64 > self.config.max_input_bytes {
             return Err(PreviewError::InputTooLarge);
+        }
+        let actual_digest = blake3::hash(&source_bytes).to_hex().to_string();
+        if !actual_digest.eq_ignore_ascii_case(content_digest) {
+            return Err(PreviewError::DigestMismatch);
         }
 
         let dimensions = ImageReader::new(Cursor::new(source_bytes.as_slice()))
@@ -234,7 +245,8 @@ mod tests {
             PreviewConfig::default(),
         )
         .expect("cache");
-        let digest = "a".repeat(64);
+        let source_bytes = fs::read(&source).expect("source bytes");
+        let digest = blake3::hash(&source_bytes).to_hex().to_string();
         let first = cache
             .generate_from_path(&digest, &source)
             .expect("thumbnail");
@@ -245,6 +257,24 @@ mod tests {
         assert_eq!(first, second);
         assert!(first.is_file());
         assert!(cache.usage_bytes().expect("usage") > 0);
+    }
+
+    #[test]
+    fn rejects_a_digest_that_does_not_match_the_source() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let source = temporary.path().join("source.png");
+        let image = DynamicImage::ImageRgb8(ImageBuffer::from_pixel(8, 8, Rgb([1, 2, 3])));
+        image.save(&source).expect("source image");
+        let cache = ThumbnailCache::open(
+            temporary.path().join("cache"),
+            PreviewConfig::default(),
+        )
+        .expect("cache");
+        let wrong_digest = "a".repeat(64);
+        assert!(matches!(
+            cache.generate_from_path(&wrong_digest, &source),
+            Err(PreviewError::DigestMismatch)
+        ));
     }
 
     #[test]
