@@ -65,10 +65,7 @@ pub struct ThumbnailCache {
 }
 
 impl ThumbnailCache {
-    pub fn open(
-        root: impl AsRef<Path>,
-        config: PreviewConfig,
-    ) -> Result<Self, PreviewError> {
+    pub fn open(root: impl AsRef<Path>, config: PreviewConfig) -> Result<Self, PreviewError> {
         if config.max_thumbnail_dimension == 0 || config.max_source_dimension == 0 {
             return Err(PreviewError::InvalidDimensions);
         }
@@ -94,9 +91,8 @@ impl ThumbnailCache {
 
         let file = File::open(source)?;
         let read_limit = self.config.max_input_bytes.saturating_add(1);
-        let mut source_bytes = Vec::with_capacity(
-            metadata.len().min(self.config.max_input_bytes) as usize,
-        );
+        let mut source_bytes =
+            Vec::with_capacity(metadata.len().min(self.config.max_input_bytes) as usize);
         let mut limited = file.take(read_limit);
         limited.read_to_end(&mut source_bytes)?;
         if source_bytes.len() as u64 > self.config.max_input_bytes {
@@ -140,10 +136,9 @@ impl ThumbnailCache {
         );
         let mut output = Cursor::new(Vec::new());
         thumbnail.write_to(&mut output, ImageFormat::WebP)?;
-        let temporary = self.root.join(format!(
-            ".{content_digest}.{}.partial",
-            Uuid::new_v4()
-        ));
+        let temporary = self
+            .root
+            .join(format!(".{content_digest}.{}.partial", Uuid::new_v4()));
         let write_result = (|| -> Result<(), PreviewError> {
             let mut file = OpenOptions::new()
                 .write(true)
@@ -233,18 +228,12 @@ mod tests {
     fn generates_and_reuses_a_bounded_webp_thumbnail() {
         let temporary = tempfile::tempdir().expect("temp dir");
         let source = temporary.path().join("source.png");
-        let image = DynamicImage::ImageRgb8(ImageBuffer::from_pixel(
-            1_200,
-            800,
-            Rgb([120, 160, 200]),
-        ));
+        let image =
+            DynamicImage::ImageRgb8(ImageBuffer::from_pixel(1_200, 800, Rgb([120, 160, 200])));
         image.save(&source).expect("source image");
 
-        let cache = ThumbnailCache::open(
-            temporary.path().join("cache"),
-            PreviewConfig::default(),
-        )
-        .expect("cache");
+        let cache = ThumbnailCache::open(temporary.path().join("cache"), PreviewConfig::default())
+            .expect("cache");
         let source_bytes = fs::read(&source).expect("source bytes");
         let digest = blake3::hash(&source_bytes).to_hex().to_string();
         let first = cache
@@ -265,11 +254,8 @@ mod tests {
         let source = temporary.path().join("source.png");
         let image = DynamicImage::ImageRgb8(ImageBuffer::from_pixel(8, 8, Rgb([1, 2, 3])));
         image.save(&source).expect("source image");
-        let cache = ThumbnailCache::open(
-            temporary.path().join("cache"),
-            PreviewConfig::default(),
-        )
-        .expect("cache");
+        let cache = ThumbnailCache::open(temporary.path().join("cache"), PreviewConfig::default())
+            .expect("cache");
         let wrong_digest = "a".repeat(64);
         assert!(matches!(
             cache.generate_from_path(&wrong_digest, &source),
@@ -277,15 +263,11 @@ mod tests {
         ));
     }
 
-
     #[test]
     fn rejects_untrusted_cache_keys() {
         let temporary = tempfile::tempdir().expect("temp dir");
-        let cache = ThumbnailCache::open(
-            temporary.path().join("cache"),
-            PreviewConfig::default(),
-        )
-        .expect("cache");
+        let cache = ThumbnailCache::open(temporary.path().join("cache"), PreviewConfig::default())
+            .expect("cache");
         assert!(matches!(
             cache.generate_from_path("../bad", temporary.path()),
             Err(PreviewError::InvalidCacheKey)

@@ -186,9 +186,7 @@ fn normalize_event(root: &Path, event: Event) -> Vec<RawSignal> {
             }
         }
         EventKind::Modify(ModifyKind::Name(_)) => vec![RawSignal::RescanRequired],
-        EventKind::Create(_) | EventKind::Modify(_) => {
-            changes_for_paths(root, paths, true)
-        }
+        EventKind::Create(_) | EventKind::Modify(_) => changes_for_paths(root, paths, true),
         EventKind::Remove(_) => changes_for_paths(root, paths, false),
         EventKind::Any | EventKind::Other => vec![RawSignal::RescanRequired],
     }

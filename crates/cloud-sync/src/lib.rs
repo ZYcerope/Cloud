@@ -159,12 +159,11 @@ pub async fn dispatch_due(
         let attempts = entry.attempts;
         let command = command_from_entry(entry)?;
         let catalog_for_claim = catalog.clone();
-        let claimed = tokio::task::spawn_blocking(move || {
-            catalog_for_claim.mark_processing(sequence)
-        })
-        .await
-        .map_err(|error| SchedulerError::Worker(error.to_string()))?
-        .map_err(|error| SchedulerError::Catalog(error.to_string()))?;
+        let claimed =
+            tokio::task::spawn_blocking(move || catalog_for_claim.mark_processing(sequence))
+                .await
+                .map_err(|error| SchedulerError::Worker(error.to_string()))?
+                .map_err(|error| SchedulerError::Catalog(error.to_string()))?;
 
         if !claimed {
             continue;
@@ -283,12 +282,7 @@ mod tests {
         let catalog =
             Catalog::open(directory.path().join("catalog.sqlite3")).expect("catalog opens");
         catalog
-            .append_change(
-                JournalOperation::Upsert,
-                Some("notes/design.md"),
-                None,
-                100,
-            )
+            .append_change(JournalOperation::Upsert, Some("notes/design.md"), None, 100)
             .expect("append journal");
         let (queue, mut receiver) = SyncQueue::bounded(4).expect("queue");
 

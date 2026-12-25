@@ -133,7 +133,6 @@ pub struct WrappedKey {
     pub ciphertext: Vec<u8>,
 }
 
-
 /// Encrypts one independently authenticated chunk. Large files should be read
 /// and written a chunk at a time so the client never needs the entire file in RAM.
 /// The random nonce is stored with the chunk; the index is bound as associated data.
@@ -158,7 +157,10 @@ pub fn encrypt_chunk(
     let ciphertext = cipher
         .encrypt(
             &nonce,
-            Payload { msg: plaintext, aad: &aad },
+            Payload {
+                msg: plaintext,
+                aad: &aad,
+            },
         )
         .map_err(|_| CryptoError::AuthenticationFailed)?;
 
@@ -193,7 +195,10 @@ pub fn decrypt_chunk(
     let plaintext = cipher
         .decrypt(
             &nonce,
-            Payload { msg: &chunk.ciphertext, aad: &aad },
+            Payload {
+                msg: &chunk.ciphertext,
+                aad: &aad,
+            },
         )
         .map_err(|_| CryptoError::AuthenticationFailed)?;
 
@@ -328,30 +333,27 @@ mod tests {
     #[test]
     fn encrypted_objects_round_trip_and_authenticate_the_context() {
         let key = FileKey::generate().expect("secure key");
-        let context = EncryptionContext::new("account-a", "item-7", "revision-3")
-            .expect("valid context");
-        let object = encrypt_object(&key, b"private document", &context)
-            .expect("encrypt");
+        let context =
+            EncryptionContext::new("account-a", "item-7", "revision-3").expect("valid context");
+        let object = encrypt_object(&key, b"private document", &context).expect("encrypt");
 
         assert_eq!(
             decrypt_object(&key, &object, &context).expect("decrypt"),
             b"private document"
         );
 
-        let other_revision = EncryptionContext::new("account-a", "item-7", "revision-4")
-            .expect("valid context");
+        let other_revision =
+            EncryptionContext::new("account-a", "item-7", "revision-4").expect("valid context");
         assert!(matches!(
             decrypt_object(&key, &object, &other_revision),
             Err(CryptoError::AuthenticationFailed)
         ));
     }
 
-
     #[test]
     fn chunk_encryption_is_bounded_and_binds_chunk_order() {
         let key = FileKey::generate().expect("key");
-        let context =
-            EncryptionContext::new("account-a", "item-1", "revision-9").expect("context");
+        let context = EncryptionContext::new("account-a", "item-1", "revision-9").expect("context");
         let plaintext = vec![42_u8; 64 * 1024];
         let encrypted = encrypt_chunk(&key, &plaintext, &context, 3).expect("encrypt chunk");
         assert_eq!(
@@ -367,8 +369,7 @@ mod tests {
     #[test]
     fn chunk_encryption_rejects_unbounded_plaintext() {
         let key = FileKey::generate().expect("key");
-        let context =
-            EncryptionContext::new("account-a", "item-1", "revision-1").expect("context");
+        let context = EncryptionContext::new("account-a", "item-1", "revision-1").expect("context");
         let too_large = vec![0_u8; MAX_PLAINTEXT_CHUNK_BYTES + 1];
         assert!(matches!(
             encrypt_chunk(&key, &too_large, &context, 0),
@@ -379,8 +380,7 @@ mod tests {
     #[test]
     fn modified_ciphertext_is_rejected() {
         let key = FileKey::generate().expect("secure key");
-        let context =
-            EncryptionContext::new("account-a", "item-1", "revision-1").expect("context");
+        let context = EncryptionContext::new("account-a", "item-1", "revision-1").expect("context");
         let mut object = encrypt_object(&key, b"secret", &context).expect("encrypt");
         object.ciphertext[0] ^= 0x80;
         assert!(matches!(
@@ -393,10 +393,9 @@ mod tests {
     fn file_keys_can_be_wrapped_and_unwrapped() {
         let file_key = FileKey::generate().expect("file key");
         let wrapping_key = FileKey::generate().expect("wrapping key");
-        let wrapped = wrap_file_key(&file_key, &wrapping_key, "account-a/device-1")
-            .expect("wrap");
-        let restored = unwrap_file_key(&wrapped, &wrapping_key, "account-a/device-1")
-            .expect("unwrap");
+        let wrapped = wrap_file_key(&file_key, &wrapping_key, "account-a/device-1").expect("wrap");
+        let restored =
+            unwrap_file_key(&wrapped, &wrapping_key, "account-a/device-1").expect("unwrap");
 
         assert_eq!(file_key.expose_bytes(), restored.expose_bytes());
         assert!(matches!(

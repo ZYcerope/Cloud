@@ -45,11 +45,7 @@ pub struct ChunkDescriptor {
 /// The callback is invoked synchronously for each chunk and receives its
 /// descriptor plus the chunk bytes. Do not retain the byte slice after the
 /// callback returns unless the caller deliberately copies it.
-pub fn stream_chunk_reader<R, F>(
-    reader: R,
-    config: CdcConfig,
-    mut on_chunk: F,
-) -> io::Result<()>
+pub fn stream_chunk_reader<R, F>(reader: R, config: CdcConfig, mut on_chunk: F) -> io::Result<()>
 where
     R: Read,
     F: FnMut(ChunkDescriptor, &[u8]) -> io::Result<()>,
@@ -118,10 +114,7 @@ mod tests {
             let mut descriptors = Vec::new();
             stream_chunk_reader(&source[..], config, |descriptor, bytes| {
                 assert_eq!(descriptor.length, bytes.len());
-                assert_eq!(
-                    descriptor.blake3,
-                    blake3::hash(bytes).to_hex().to_string()
-                );
+                assert_eq!(descriptor.blake3, blake3::hash(bytes).to_hex().to_string());
                 descriptors.push(descriptor);
                 Ok(())
             })

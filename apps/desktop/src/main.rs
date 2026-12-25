@@ -1,18 +1,18 @@
 use std::{
     env,
-    path::{Component, Path, PathBuf},
     future::Future,
+    path::{Component, Path, PathBuf},
     pin::Pin,
     sync::{Arc, OnceLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use cloud_catalog::{
-    default_catalog_path, unix_time_ms, Catalog, CatalogEntry, CatalogListing, CatalogStats,
-    CatalogView, JournalOperation, MAX_LIST_ENTRIES,
+    Catalog, CatalogEntry, CatalogListing, CatalogStats, CatalogView, JournalOperation,
+    MAX_LIST_ENTRIES, default_catalog_path, unix_time_ms,
 };
-use cloud_watcher::{ChangeBatch, FsChange, VaultWatcher, WatchReceiver};
 use cloud_storage::LocalVault;
+use cloud_watcher::{ChangeBatch, FsChange, VaultWatcher, WatchReceiver};
 use iced::{
     Alignment, Color, Element, Length, Subscription, Task, Theme,
     border::Border,
@@ -42,10 +42,7 @@ where
     background_runtime().spawn_blocking(operation)
 }
 
-fn perform_on_background<F, T>(
-    future: F,
-    mapper: fn(Result<T, String>) -> Message,
-) -> Task<Message>
+fn perform_on_background<F, T>(future: F, mapper: fn(Result<T, String>) -> Message) -> Task<Message>
 where
     F: Future<Output = Result<T, String>> + Send + 'static,
     T: Send + 'static,
@@ -153,7 +150,10 @@ struct App {
 
 impl App {
     fn subscription(&self) -> Subscription<Message> {
-        Subscription::run_with(Arc::<Path>::from(self.vault_root.as_path()), watch_vault_stream)
+        Subscription::run_with(
+            Arc::<Path>::from(self.vault_root.as_path()),
+            watch_vault_stream,
+        )
     }
 
     fn boot() -> (Self, Task<Message>) {
@@ -162,7 +162,10 @@ impl App {
             Ok(catalog) => (Some(catalog), String::from("Preparing your local drive…")),
             Err(error) => {
                 eprintln!("Cloud catalog initialization failed: {error}");
-                (None, format!("Could not open local metadata catalog: {error}"))
+                (
+                    None,
+                    format!("Could not open local metadata catalog: {error}"),
+                )
             }
         };
         let initially_loading = catalog.is_some();
@@ -225,7 +228,11 @@ impl App {
                             ),
                         };
                         if self.selected.as_ref().is_some_and(|selected| {
-                            !self.listing.entries.iter().any(|entry| &entry.relative_path == selected)
+                            !self
+                                .listing
+                                .entries
+                                .iter()
+                                .any(|entry| &entry.relative_path == selected)
                         }) {
                             self.selected = None;
                         }
@@ -256,21 +263,28 @@ impl App {
             }
             Message::SelectEntry(path) => {
                 self.selected = Some(path.clone());
-                if let Some(entry) = self.listing.entries.iter().find(|entry| entry.relative_path == path) {
+                if let Some(entry) = self
+                    .listing
+                    .entries
+                    .iter()
+                    .find(|entry| entry.relative_path == path)
+                {
                     self.rename_name = entry.name.clone();
-                    if !entry.is_directory && let Some(catalog) = self.catalog.clone() {
-                            return Task::perform(
-                                async move {
-                                    spawn_blocking(move || {
-                                        catalog
-                                            .record_recent(&path, unix_time_ms())
-                                            .map_err(|error| error.to_string())
-                                    })
-                                    .await
-                                    .map_err(|error| error.to_string())?
-                                },
-                                |_| Message::RecentRecorded,
-                            );
+                    if !entry.is_directory
+                        && let Some(catalog) = self.catalog.clone()
+                    {
+                        return Task::perform(
+                            async move {
+                                spawn_blocking(move || {
+                                    catalog
+                                        .record_recent(&path, unix_time_ms())
+                                        .map_err(|error| error.to_string())
+                                })
+                                .await
+                                .map_err(|error| error.to_string())?
+                            },
+                            |_| Message::RecentRecorded,
+                        );
                     }
                 }
                 Task::none()
@@ -282,7 +296,9 @@ impl App {
             }
             Message::WatcherBatch(batch) => {
                 let Some(catalog) = self.catalog.clone() else {
-                    self.status = String::from("Filesystem watcher is active, but the catalog is unavailable.");
+                    self.status = String::from(
+                        "Filesystem watcher is active, but the catalog is unavailable.",
+                    );
                     return Task::none();
                 };
                 let root = self.vault_root.clone();
@@ -321,14 +337,7 @@ impl App {
                                     .scan_root(&root)
                                     .map_err(|error| error.to_string())?;
                             }
-                            load_catalog_sync(
-                                &catalog,
-                                &root,
-                                &directory,
-                                &search,
-                                section,
-                                false,
-                            )
+                            load_catalog_sync(&catalog, &root, &directory, &search, section, false)
                         })
                         .await
                         .map_err(|error| error.to_string())?
@@ -352,14 +361,7 @@ impl App {
                             catalog
                                 .set_starred(&path, starred)
                                 .map_err(|error| error.to_string())?;
-                            load_catalog_sync(
-                                &catalog,
-                                &root,
-                                &directory,
-                                &search,
-                                section,
-                                false,
-                            )
+                            load_catalog_sync(&catalog, &root, &directory, &search, section, false)
                         })
                         .await
                         .map_err(|error| error.to_string())?
@@ -420,7 +422,10 @@ impl App {
                 self.loading = true;
                 let root = self.vault_root.clone();
                 let directory = self.current_dir.clone();
-                perform_on_background(import_files(root, directory, files), Message::ImportFinished)
+                perform_on_background(
+                    import_files(root, directory, files),
+                    Message::ImportFinished,
+                )
             }
             Message::FilesPicked(_) => Task::none(),
             Message::ImportFinished(result) => {
@@ -448,7 +453,8 @@ impl App {
             Message::CreateFolder => {
                 let name = self.new_folder_name.trim().to_owned();
                 if !valid_item_name(&name) {
-                    self.status = String::from("Enter a valid folder name without path separators.");
+                    self.status =
+                        String::from("Enter a valid folder name without path separators.");
                     return Task::none();
                 }
                 self.loading = true;
@@ -533,7 +539,10 @@ impl App {
                         let vault = LocalVault::open(&root)
                             .await
                             .map_err(|error| error.to_string())?;
-                        vault.remove(&path).await.map_err(|error| error.to_string())?;
+                        vault
+                            .remove(&path)
+                            .await
+                            .map_err(|error| error.to_string())?;
                         if let Some(catalog) = catalog {
                             spawn_blocking(move || {
                                 catalog
@@ -573,31 +582,31 @@ impl App {
         container(row![sidebar, main].spacing(0))
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(|_| {
-                container::Style::default().background(Color::from_rgb8(247, 248, 250))
-            })
+            .style(|_| container::Style::default().background(Color::from_rgb8(247, 248, 250)))
             .into()
     }
 
     fn sidebar(&self) -> Element<'_, Message> {
-        let nav_button = |label: &'static str, icon_path: &'static str, section: Section, active: bool| {
-            let icon_color = match section {
-                Section::AllFiles => Color::from_rgb8(70, 139, 244),
-                Section::Recents => Color::from_rgb8(127, 104, 232),
-                Section::Favorites => Color::from_rgb8(231, 157, 55),
+        let nav_button =
+            |label: &'static str, icon_path: &'static str, section: Section, active: bool| {
+                let icon_color = match section {
+                    Section::AllFiles => Color::from_rgb8(70, 139, 244),
+                    Section::Recents => Color::from_rgb8(127, 104, 232),
+                    Section::Favorites => Color::from_rgb8(231, 157, 55),
+                };
+                button(
+                    row![icon(icon_path, 18.0, icon_color), text(label).size(13),]
+                        .align_y(Alignment::Center)
+                        .spacing(12),
+                )
+                .width(Length::Fill)
+                .style(if active {
+                    button::secondary
+                } else {
+                    button::text
+                })
+                .on_press(Message::SectionChanged(section))
             };
-            button(
-                row![
-                    icon(icon_path, 18.0, icon_color),
-                    text(label).size(13),
-                ]
-                .align_y(Alignment::Center)
-                .spacing(12),
-            )
-            .width(Length::Fill)
-            .style(if active { button::secondary } else { button::text })
-            .on_press(Message::SectionChanged(section))
-        };
 
         let storage_card = container(
             column![
@@ -679,13 +688,11 @@ impl App {
         .width(Length::Fixed(238.0))
         .height(Length::Fill)
         .style(|_| {
-            container::Style::default()
-                .background(Color::WHITE)
-                .border(
-                    Border::default()
-                        .color(Color::from_rgb8(232, 234, 238))
-                        .width(1.0),
-                )
+            container::Style::default().background(Color::WHITE).border(
+                Border::default()
+                    .color(Color::from_rgb8(232, 234, 238))
+                    .width(1.0),
+            )
         })
         .into()
     }
@@ -709,9 +716,7 @@ impl App {
 
         let header = row![
             column![
-                text(title)
-                    .size(28)
-                    .color(Color::from_rgb8(27, 32, 40)),
+                text(title).size(28).color(Color::from_rgb8(27, 32, 40)),
                 text(subtitle)
                     .size(12)
                     .color(Color::from_rgb8(130, 137, 147)),
@@ -748,13 +753,11 @@ impl App {
                 if let Component::Normal(name) = component {
                     accumulated.push(name);
                     let destination = accumulated.clone();
-                    breadcrumbs = breadcrumbs
-                        .push(text("/").size(12))
-                        .push(
-                            button(text(name.to_string_lossy().to_string()).size(12))
-                                .style(button::text)
-                                .on_press(Message::NavigateTo(destination)),
-                        );
+                    breadcrumbs = breadcrumbs.push(text("/").size(12)).push(
+                        button(text(name.to_string_lossy().to_string()).size(12))
+                            .style(button::text)
+                            .on_press(Message::NavigateTo(destination)),
+                    );
                 }
             }
         }
@@ -781,9 +784,7 @@ impl App {
 
         let mut file_rows = column![
             row![
-                text("NAME")
-                    .size(10)
-                    .color(Color::from_rgb8(143, 149, 158)),
+                text("NAME").size(10).color(Color::from_rgb8(143, 149, 158)),
                 Space::new().width(Length::Fill),
                 text("MODIFIED")
                     .size(10)
@@ -902,11 +903,12 @@ impl App {
         } else {
             file_type_label(&entry.name)
         };
-        let action = if entry.is_directory && self.section == Section::AllFiles && self.search.is_empty() {
-            Message::EnterDirectory(entry.relative_path.clone())
-        } else {
-            Message::SelectEntry(entry.relative_path.clone())
-        };
+        let action =
+            if entry.is_directory && self.section == Section::AllFiles && self.search.is_empty() {
+                Message::EnterDirectory(entry.relative_path.clone())
+            } else {
+                Message::SelectEntry(entry.relative_path.clone())
+            };
 
         let row_button = button(
             row![
@@ -915,9 +917,7 @@ impl App {
                     text(entry.name.clone())
                         .size(13)
                         .color(Color::from_rgb8(38, 43, 51)),
-                    text(label)
-                        .size(10)
-                        .color(Color::from_rgb8(139, 145, 155)),
+                    text(label).size(10).color(Color::from_rgb8(139, 145, 155)),
                 ]
                 .spacing(2),
                 Space::new().width(Length::Fill),
@@ -946,15 +946,13 @@ impl App {
         })
         .on_press(action);
 
-        let favorite_button = button(
-            text(if entry.starred { "★" } else { "☆" })
-                .size(17)
-                .color(if entry.starred {
-                    Color::from_rgb8(225, 164, 48)
-                } else {
-                    Color::from_rgb8(160, 166, 175)
-                }),
-        )
+        let favorite_button = button(text(if entry.starred { "★" } else { "☆" }).size(17).color(
+            if entry.starred {
+                Color::from_rgb8(225, 164, 48)
+            } else {
+                Color::from_rgb8(160, 166, 175)
+            },
+        ))
         .style(button::text)
         .on_press(Message::ToggleFavorite(
             entry.relative_path.clone(),
@@ -973,10 +971,12 @@ impl App {
     }
 
     fn details_panel(&self) -> Element<'_, Message> {
-        let selected = self
-            .selected
-            .as_ref()
-            .and_then(|path| self.listing.entries.iter().find(|entry| &entry.relative_path == path));
+        let selected = self.selected.as_ref().and_then(|path| {
+            self.listing
+                .entries
+                .iter()
+                .find(|entry| &entry.relative_path == path)
+        });
 
         let content = if let Some(entry) = selected {
             column![
@@ -999,7 +999,9 @@ impl App {
                 .size(11)
                 .color(Color::from_rgb8(130, 137, 147)),
                 rule::horizontal(1),
-                text("LOCATION").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("LOCATION")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text(entry.relative_path.clone())
                     .size(11)
                     .color(Color::from_rgb8(73, 80, 90)),
@@ -1010,9 +1012,13 @@ impl App {
                     format_size(entry.size_bytes)
                 })
                 .size(12),
-                text("MODIFIED").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("MODIFIED")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text(relative_modified(entry.modified_unix_ms)).size(12),
-                text("AVAILABILITY").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("AVAILABILITY")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text("Stored on this device")
                     .size(12)
                     .color(Color::from_rgb8(73, 80, 90)),
@@ -1028,7 +1034,9 @@ impl App {
                     !entry.starred,
                 )),
                 Space::new().height(Length::Fixed(4.0)),
-                text("RENAME").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("RENAME")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text_input("New name", &self.rename_name).on_input(Message::RenameNameChanged),
                 button(text("Save name").size(11))
                     .style(button::secondary)
@@ -1094,45 +1102,48 @@ fn watch_vault_stream(
 ) -> Pin<Box<dyn iced::futures::Stream<Item = Message> + Send + 'static>> {
     use iced::futures::stream;
 
-    Box::pin(stream::unfold(WatchStreamState::Start(root.to_path_buf()), |state| async move {
-        match state {
-            WatchStreamState::Start(root) => match VaultWatcher::watch(&root, 512) {
-                Ok((watcher, mut receiver)) => match receiver.recv_batch().await {
-                    Some(batch) => Some((
-                        Message::WatcherBatch(batch),
-                        WatchStreamState::Active(root, watcher, receiver),
-                    )),
-                    None => Some((
-                        Message::WatcherFailed(String::from("watch stream closed")),
+    Box::pin(stream::unfold(
+        WatchStreamState::Start(root.to_path_buf()),
+        |state| async move {
+            match state {
+                WatchStreamState::Start(root) => match VaultWatcher::watch(&root, 512) {
+                    Ok((watcher, mut receiver)) => match receiver.recv_batch().await {
+                        Some(batch) => Some((
+                            Message::WatcherBatch(batch),
+                            WatchStreamState::Active(root, watcher, receiver),
+                        )),
+                        None => Some((
+                            Message::WatcherFailed(String::from("watch stream closed")),
+                            WatchStreamState::Retry(root),
+                        )),
+                    },
+                    Err(error) => Some((
+                        Message::WatcherFailed(error.to_string()),
                         WatchStreamState::Retry(root),
                     )),
                 },
-                Err(error) => Some((
-                    Message::WatcherFailed(error.to_string()),
-                    WatchStreamState::Retry(root),
-                )),
-            },
-            WatchStreamState::Retry(root) => {
-                futures_timer::Delay::new(Duration::from_secs(5)).await;
-                Some((
-                    Message::WatcherFailed(String::from("retrying watcher startup")),
-                    WatchStreamState::Start(root),
-                ))
-            }
-            WatchStreamState::Active(root, watcher, mut receiver) => {
-                match receiver.recv_batch().await {
-                    Some(batch) => Some((
-                        Message::WatcherBatch(batch),
-                        WatchStreamState::Active(root, watcher, receiver),
-                    )),
-                    None => Some((
-                        Message::WatcherFailed(String::from("watch stream closed")),
-                        WatchStreamState::Retry(root),
-                    )),
+                WatchStreamState::Retry(root) => {
+                    futures_timer::Delay::new(Duration::from_secs(5)).await;
+                    Some((
+                        Message::WatcherFailed(String::from("retrying watcher startup")),
+                        WatchStreamState::Start(root),
+                    ))
+                }
+                WatchStreamState::Active(root, watcher, mut receiver) => {
+                    match receiver.recv_batch().await {
+                        Some(batch) => Some((
+                            Message::WatcherBatch(batch),
+                            WatchStreamState::Active(root, watcher, receiver),
+                        )),
+                        None => Some((
+                            Message::WatcherFailed(String::from("watch stream closed")),
+                            WatchStreamState::Retry(root),
+                        )),
+                    }
                 }
             }
-        }
-    }))
+        },
+    ))
 }
 
 async fn load_catalog(
@@ -1143,11 +1154,9 @@ async fn load_catalog(
     section: Section,
     scan: bool,
 ) -> Result<LoadedData, String> {
-    spawn_blocking(move || {
-        load_catalog_sync(&catalog, &root, &directory, &search, section, scan)
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    spawn_blocking(move || load_catalog_sync(&catalog, &root, &directory, &search, section, scan))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 fn load_catalog_sync(
@@ -1267,15 +1276,8 @@ fn valid_item_name(name: &str) -> bool {
         && !name.contains('\0')
 }
 
-fn icon(
-    path: &'static str,
-    size: f32,
-    color: Color,
-) -> iced::widget::Svg<'static> {
-    let file_name = Path::new(path)
-        .file_name()
-        .unwrap_or_default()
-        .to_owned();
+fn icon(path: &'static str, size: f32, color: Color) -> iced::widget::Svg<'static> {
+    let file_name = Path::new(path).file_name().unwrap_or_default().to_owned();
     let resolved = env::var_os("CLOUD_ASSET_DIR")
         .map(PathBuf::from)
         .map(|directory| directory.join(&file_name))
@@ -1297,39 +1299,44 @@ fn icon(
 }
 
 fn card_style(_: &Theme) -> container::Style {
-    container::Style::default()
-        .background(Color::WHITE)
-        .border(
-            Border::default()
-                .color(Color::from_rgb8(231, 233, 237))
-                .width(1.0)
-                .rounded(13.0),
-        )
+    container::Style::default().background(Color::WHITE).border(
+        Border::default()
+            .color(Color::from_rgb8(231, 233, 237))
+            .width(1.0)
+            .rounded(13.0),
+    )
 }
 
 fn row_style(_: &Theme) -> container::Style {
-    container::Style::default()
-        .background(Color::WHITE)
-        .border(
-            Border::default()
-                .color(Color::from_rgb8(244, 245, 247))
-                .width(0.5)
-                .rounded(8.0),
-        )
+    container::Style::default().background(Color::WHITE).border(
+        Border::default()
+            .color(Color::from_rgb8(244, 245, 247))
+            .width(0.5)
+            .rounded(8.0),
+    )
 }
 
 fn file_icon_path(name: &str, is_directory: bool) -> &'static str {
     if is_directory {
         return "assets/icons/folder.svg";
     }
-    match Path::new(name).extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
+    match Path::new(name)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "pdf" => "assets/icons/pdf.svg",
         "doc" | "docx" | "odt" | "rtf" | "txt" | "md" => "assets/icons/document.svg",
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "heic" | "avif" => "assets/icons/image.svg",
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "heic" | "avif" => {
+            "assets/icons/image.svg"
+        }
         "mp4" | "mov" | "mkv" | "webm" | "avi" => "assets/icons/video.svg",
         "mp3" | "wav" | "flac" | "m4a" | "aac" | "ogg" => "assets/icons/audio.svg",
         "zip" | "7z" | "rar" | "tar" | "gz" | "bz2" | "xz" => "assets/icons/archive.svg",
-        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "go" | "json" | "toml" | "yaml" | "yml" | "html" | "css" | "sh" | "sql" | "java" | "c" | "cpp" | "h" => "assets/icons/code.svg",
+        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "go" | "json" | "toml" | "yaml" | "yml"
+        | "html" | "css" | "sh" | "sql" | "java" | "c" | "cpp" | "h" => "assets/icons/code.svg",
         "csv" | "xls" | "xlsx" | "ods" => "assets/icons/spreadsheet.svg",
         "ppt" | "pptx" | "key" => "assets/icons/presentation.svg",
         _ => "assets/icons/files.svg",
@@ -1337,7 +1344,13 @@ fn file_icon_path(name: &str, is_directory: bool) -> &'static str {
 }
 
 fn file_type_label(name: &str) -> &'static str {
-    match Path::new(name).extension().and_then(|value| value.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
+    match Path::new(name)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "pdf" => "PDF document",
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "heic" | "avif" => "Image",
         "mp4" | "mov" | "mkv" | "webm" | "avi" => "Video",
@@ -1362,7 +1375,6 @@ fn file_type_label(name: &str) -> &'static str {
         _ => "File",
     }
 }
-
 
 fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
@@ -1400,19 +1412,43 @@ mod icon_tests {
 
     #[test]
     fn common_file_types_have_distinct_color_icons() {
-        assert_eq!(file_icon_path("Quarterly.PDF", false), "assets/icons/pdf.svg");
-        assert_eq!(file_icon_path("portrait.HEIC", false), "assets/icons/image.svg");
-        assert_eq!(file_icon_path("launch.MP4", false), "assets/icons/video.svg");
-        assert_eq!(file_icon_path("theme.FLAC", false), "assets/icons/audio.svg");
-        assert_eq!(file_icon_path("backup.ZIP", false), "assets/icons/archive.svg");
+        assert_eq!(
+            file_icon_path("Quarterly.PDF", false),
+            "assets/icons/pdf.svg"
+        );
+        assert_eq!(
+            file_icon_path("portrait.HEIC", false),
+            "assets/icons/image.svg"
+        );
+        assert_eq!(
+            file_icon_path("launch.MP4", false),
+            "assets/icons/video.svg"
+        );
+        assert_eq!(
+            file_icon_path("theme.FLAC", false),
+            "assets/icons/audio.svg"
+        );
+        assert_eq!(
+            file_icon_path("backup.ZIP", false),
+            "assets/icons/archive.svg"
+        );
         assert_eq!(file_icon_path("main.RS", false), "assets/icons/code.svg");
-        assert_eq!(file_icon_path("budget.XLSX", false), "assets/icons/spreadsheet.svg");
-        assert_eq!(file_icon_path("slides.PPTX", false), "assets/icons/presentation.svg");
+        assert_eq!(
+            file_icon_path("budget.XLSX", false),
+            "assets/icons/spreadsheet.svg"
+        );
+        assert_eq!(
+            file_icon_path("slides.PPTX", false),
+            "assets/icons/presentation.svg"
+        );
     }
 
     #[test]
     fn folders_and_unknown_files_have_safe_fallbacks() {
         assert_eq!(file_icon_path("Photos", true), "assets/icons/folder.svg");
-        assert_eq!(file_icon_path("data.unknown", false), "assets/icons/files.svg");
+        assert_eq!(
+            file_icon_path("data.unknown", false),
+            "assets/icons/files.svg"
+        );
     }
 }

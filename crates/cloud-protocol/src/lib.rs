@@ -160,8 +160,7 @@ mod tests {
     fn share_permission_serializes_as_a_stable_wire_value() {
         let encoded = serde_json::to_string(&SharePermission::Viewer).expect("serialize");
         assert_eq!(encoded, "\"viewer\"");
-        let decoded: SharePermission =
-            serde_json::from_str(&encoded).expect("deserialize");
+        let decoded: SharePermission = serde_json::from_str(&encoded).expect("deserialize");
         assert_eq!(decoded, SharePermission::Viewer);
     }
 
