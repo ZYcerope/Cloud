@@ -1007,12 +1007,16 @@ mod tests {
 
         let database = temporary.path().join("catalog.sqlite3");
         let catalog = Catalog::open(&database).expect("catalog opens");
-        assert!(catalog
-            .upsert_path(&root, "Projects")
-            .expect("folder indexes"));
-        assert!(catalog
-            .upsert_path(&root, "Projects/plan.md")
-            .expect("file indexes"));
+        assert!(
+            catalog
+                .upsert_path(&root, "Projects")
+                .expect("folder indexes")
+        );
+        assert!(
+            catalog
+                .upsert_path(&root, "Projects/plan.md")
+                .expect("file indexes")
+        );
 
         let listing = catalog
             .list(Some("Projects"), "", CatalogView::All)
@@ -1029,8 +1033,7 @@ mod tests {
             }
         );
 
-        fs::write(root.join("Projects/plan.md"), b"updated content")
-            .expect("file updated");
+        fs::write(root.join("Projects/plan.md"), b"updated content").expect("file updated");
         catalog
             .upsert_path(&root, "Projects/plan.md")
             .expect("file metadata refreshes");
@@ -1040,17 +1043,15 @@ mod tests {
         assert_eq!(listing.entries[0].size_bytes, 15);
         assert_eq!(catalog.stats().expect("updated stats").used_bytes, 15);
 
-        assert_eq!(
-            catalog
-                .remove_prefix("Projects")
-                .expect("subtree removed"),
-            2
-        );
+        assert_eq!(catalog.remove_prefix("Projects").expect("subtree removed"), 2);
         let listing = catalog
             .list(None, "", CatalogView::All)
             .expect("empty catalog listing");
         assert!(listing.entries.is_empty());
-        assert_eq!(catalog.stats().expect("empty stats"), CatalogStats::default());
+        assert_eq!(
+            catalog.stats().expect("empty stats"),
+            CatalogStats::default()
+        );
     }
 
     #[test]
@@ -1136,5 +1137,4 @@ mod tests {
             }
         );
     }
-
 }

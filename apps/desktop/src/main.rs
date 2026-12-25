@@ -345,7 +345,9 @@ impl App {
                     self.status = if self.duplicate_cache.is_empty() {
                         String::from("Run Scan again to detect exact duplicate content.")
                     } else {
-                        String::from("Showing the last duplicate scan. Select Scan again to refresh it.")
+                        String::from(
+                            "Showing the last duplicate scan. Select Scan again to refresh it.",
+                        )
                     };
                     Task::none()
                 } else {
@@ -585,7 +587,8 @@ impl App {
                             .map_err(|error| error.to_string())?;
                         if let Some(catalog) = catalog {
                             tokio::task::spawn_blocking(move || {
-                                catalog.upsert_path(&index_root, &index_path)
+                                catalog
+                                    .upsert_path(&index_root, &index_path)
                                     .map_err(|error| error.to_string())
                             })
                             .await
@@ -674,7 +677,8 @@ impl App {
                                 .map_err(|error| error.to_string())?;
                             if let Some(catalog) = catalog {
                                 tokio::task::spawn_blocking(move || {
-                                    catalog.remove_prefix(&path)
+                                    catalog
+                                        .remove_prefix(&path)
                                         .map_err(|error| error.to_string())
                                 })
                                 .await
@@ -693,7 +697,10 @@ impl App {
                 let root = self.vault_root.clone();
                 let index_root = root.clone();
                 let catalog = self.catalog.clone();
-                let original_path = self.listing.entries.iter()
+                let original_path = self
+                    .listing
+                    .entries
+                    .iter()
                     .find(|entry| entry.relative_path == id)
                     .map(|entry| entry.parent_path.clone())
                     .unwrap_or_default();
@@ -758,7 +765,8 @@ impl App {
                             .map_err(|error| error.to_string())?;
                         if let Some(catalog) = catalog {
                             tokio::task::spawn_blocking(move || {
-                                catalog.upsert_path(&index_root, &selected_path)
+                                catalog
+                                    .upsert_path(&index_root, &selected_path)
                                     .map_err(|error| error.to_string())
                             })
                             .await
@@ -2171,14 +2179,12 @@ fn valid_item_name(name: &str) -> bool {
         && !name.contains('\0')
 }
 
-fn cached_svg_handle(
-    key: &str,
-    create: impl FnOnce() -> Vec<u8>,
-) -> iced::widget::svg::Handle {
-    static CACHE: OnceLock<StdMutex<HashMap<String, iced::widget::svg::Handle>>> =
-        OnceLock::new();
+fn cached_svg_handle(key: &str, create: impl FnOnce() -> Vec<u8>) -> iced::widget::svg::Handle {
+    static CACHE: OnceLock<StdMutex<HashMap<String, iced::widget::svg::Handle>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| StdMutex::new(HashMap::new()));
-    let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(handle) = cache.get(key) {
         return handle.clone();
     }
