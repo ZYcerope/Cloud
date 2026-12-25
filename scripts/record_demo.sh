@@ -123,7 +123,7 @@ ffmpeg -y -loglevel error -f x11grab -framerate 1 -video_size 1360x860 -i :99.0 
 xdotool mousemove --sync 86 120 click 1 || true
 sleep 1
 ffmpeg -y -loglevel error -f x11grab -framerate 60 -video_size 1360x860 -i :99.0 -t 15 \
-  -an -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -r 60 -movflags +faststart \
+  -an -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p -r 60 -movflags +faststart \
   "$OUTPUT_DIR/cloud-demo.mp4" &
 RECORD_PID=$!
 
