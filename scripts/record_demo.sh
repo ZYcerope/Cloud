@@ -86,6 +86,28 @@ if [[ -z "$WINDOW_ID" ]]; then
 fi
 
 sleep 5
+
+# Seed realistic, non-sensitive preview data through the same SQLite catalog the app reads.
+python3 - "$DEMO_DIR/catalog.sqlite3" <<'PY'
+import sqlite3
+import sys
+import time
+
+connection = sqlite3.connect(sys.argv[1], timeout=10)
+now = int(time.time() * 1000)
+connection.execute(
+    "UPDATE files SET starred = 1 WHERE relative_path = ?",
+    ("Read me.md",),
+)
+connection.execute(
+    "UPDATE files SET last_activity_unix_ms = ? WHERE relative_path IN (?, ?)",
+    (now, "Read me.md", "Projects/Launch plan.md"),
+)
+connection.commit()
+connection.close()
+PY
+
+xdotool windowactivate --sync "$WINDOW_ID"
 ffmpeg -y -loglevel error -f x11grab -framerate 1 -video_size 1360x860 -i :99.0 -frames:v 1 "$OUTPUT_DIR/cloud-library.png"
 
 # Capture the built in Recents and Favorites views from the live application.
@@ -97,12 +119,38 @@ xdotool mousemove --sync 86 190 click 1 || true
 sleep 2
 ffmpeg -y -loglevel error -f x11grab -framerate 1 -video_size 1360x860 -i :99.0 -frames:v 1 "$OUTPUT_DIR/cloud-favorites.png"
 
-# Return to the main library and capture a 60 fps screen recording.
+# Return to All Files and record real navigation at 60 fps.
 xdotool mousemove --sync 86 120 click 1 || true
 sleep 1
-ffmpeg -y -loglevel error -f x11grab -framerate 60 -video_size 1360x860 -i :99.0 -t 12 \
-  -an -c:v libx264 -preset veryfast -crf 24 -pix_fmt yuv420p -r 60 -movflags +faststart \
-  "$OUTPUT_DIR/cloud-demo.mp4"
+ffmpeg -y -loglevel error -f x11grab -framerate 60 -video_size 1360x860 -i :99.0 -t 15 \
+  -an -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -r 60 -movflags +faststart \
+  "$OUTPUT_DIR/cloud-demo.mp4" &
+RECORD_PID=$!
+
+sleep 1
+xdotool mousemove --sync 86 154 click 1 || true
+sleep 2
+xdotool mousemove --sync 86 190 click 1 || true
+sleep 2
+xdotool mousemove --sync 86 120 click 1 || true
+sleep 2
+xdotool mousemove --sync 690 260
+sleep 2
+xdotool mousemove --sync 1040 315
+sleep 2
+xdotool mousemove --sync 520 420
+wait "$RECORD_PID"
+
+FPS="$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 "$OUTPUT_DIR/cloud-demo.mp4")"
+FRAME_COUNT="$(ffprobe -v error -select_streams v:0 -show_entries stream=nb_frames -of csv=p=0 "$OUTPUT_DIR/cloud-demo.mp4")"
+if [[ "$FPS" != "60/1" ]]; then
+  echo "Expected a 60 fps recording, received $FPS."
+  exit 1
+fi
+if [[ ! "$FRAME_COUNT" =~ ^[0-9]+$ ]] || (( FRAME_COUNT < 600 )); then
+  echo "The recording contains too few frames: $FRAME_COUNT."
+  exit 1
+fi
 
 test -s "$OUTPUT_DIR/cloud-library.png"
 test -s "$OUTPUT_DIR/cloud-recents.png"
