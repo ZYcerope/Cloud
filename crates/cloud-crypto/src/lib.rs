@@ -23,6 +23,8 @@ pub enum CryptoError {
     Random(#[from] getrandom::Error),
     #[error("cipher initialization failed because the key length is invalid")]
     InvalidKey,
+    #[error("authenticated encryption nonce has an invalid length")]
+    InvalidNonce,
     #[error("encrypted data failed authentication or has been modified")]
     AuthenticationFailed,
     #[error("unsupported encrypted object format version")]
@@ -143,8 +145,9 @@ pub fn encrypt_chunk(
         return Err(CryptoError::ChunkTooLarge);
     }
 
-    let mut nonce = [0_u8; NONCE_SIZE];
-    getrandom::fill(&mut nonce)?;
+    let mut nonce_bytes = [0_u8; NONCE_SIZE];
+    getrandom::fill(&mut nonce_bytes)?;
+    let nonce = XNonce::try_from(&nonce_bytes[..]).map_err(|_| CryptoError::InvalidNonce)?;
     let mut aad = context.associated_data();
     aad.extend_from_slice(&index.to_le_bytes());
     aad.extend_from_slice(&(plaintext.len() as u32).to_le_bytes());
@@ -152,7 +155,7 @@ pub fn encrypt_chunk(
         .map_err(|_| CryptoError::InvalidKey)?;
     let ciphertext = cipher
         .encrypt(
-            XNonce::from_slice(&nonce),
+            &nonce,
             Payload { msg: plaintext, aad: &aad },
         )
         .map_err(|_| CryptoError::AuthenticationFailed)?;
@@ -160,7 +163,7 @@ pub fn encrypt_chunk(
     Ok(EncryptedChunk {
         format_version: FORMAT_VERSION,
         index,
-        nonce,
+        nonce: nonce_bytes,
         plaintext_size: plaintext.len() as u32,
         ciphertext,
     })
@@ -179,6 +182,7 @@ pub fn decrypt_chunk(
         return Err(CryptoError::AuthenticationFailed);
     }
 
+    let nonce = XNonce::try_from(&chunk.nonce[..]).map_err(|_| CryptoError::InvalidNonce)?;
     let mut aad = context.associated_data();
     aad.extend_from_slice(&chunk.index.to_le_bytes());
     aad.extend_from_slice(&chunk.plaintext_size.to_le_bytes());
@@ -186,7 +190,7 @@ pub fn decrypt_chunk(
         .map_err(|_| CryptoError::InvalidKey)?;
     let plaintext = cipher
         .decrypt(
-            XNonce::from_slice(&chunk.nonce),
+            &nonce,
             Payload { msg: &chunk.ciphertext, aad: &aad },
         )
         .map_err(|_| CryptoError::AuthenticationFailed)?;
@@ -202,13 +206,14 @@ pub fn encrypt_object(
     plaintext: &[u8],
     context: &EncryptionContext,
 ) -> Result<EncryptedObject, CryptoError> {
-    let mut nonce = [0_u8; NONCE_SIZE];
-    getrandom::fill(&mut nonce)?;
+    let mut nonce_bytes = [0_u8; NONCE_SIZE];
+    getrandom::fill(&mut nonce_bytes)?;
+    let nonce = XNonce::try_from(&nonce_bytes[..]).map_err(|_| CryptoError::InvalidNonce)?;
     let cipher = XChaCha20Poly1305::new_from_slice(key.expose_bytes())
         .map_err(|_| CryptoError::InvalidKey)?;
     let ciphertext = cipher
         .encrypt(
-            XNonce::from_slice(&nonce),
+            &nonce,
             Payload {
                 msg: plaintext,
                 aad: &context.associated_data(),
@@ -218,7 +223,7 @@ pub fn encrypt_object(
 
     Ok(EncryptedObject {
         format_version: FORMAT_VERSION,
-        nonce,
+        nonce: nonce_bytes,
         plaintext_size: plaintext.len() as u64,
         ciphertext,
     })
@@ -232,11 +237,12 @@ pub fn decrypt_object(
     if object.format_version != FORMAT_VERSION {
         return Err(CryptoError::UnsupportedVersion);
     }
+    let nonce = XNonce::try_from(&object.nonce[..]).map_err(|_| CryptoError::InvalidNonce)?;
     let cipher = XChaCha20Poly1305::new_from_slice(key.expose_bytes())
         .map_err(|_| CryptoError::InvalidKey)?;
     let plaintext = cipher
         .decrypt(
-            XNonce::from_slice(&object.nonce),
+            &nonce,
             Payload {
                 msg: &object.ciphertext,
                 aad: &context.associated_data(),
@@ -260,13 +266,14 @@ pub fn wrap_file_key(
     if key_scope.is_empty() || key_scope.contains('\0') {
         return Err(CryptoError::InvalidContext);
     }
-    let mut nonce = [0_u8; NONCE_SIZE];
-    getrandom::fill(&mut nonce)?;
+    let mut nonce_bytes = [0_u8; NONCE_SIZE];
+    getrandom::fill(&mut nonce_bytes)?;
+    let nonce = XNonce::try_from(&nonce_bytes[..]).map_err(|_| CryptoError::InvalidNonce)?;
     let cipher = XChaCha20Poly1305::new_from_slice(wrapping_key.expose_bytes())
         .map_err(|_| CryptoError::InvalidKey)?;
     let ciphertext = cipher
         .encrypt(
-            XNonce::from_slice(&nonce),
+            &nonce,
             Payload {
                 msg: file_key.expose_bytes(),
                 aad: key_scope.as_bytes(),
@@ -276,7 +283,7 @@ pub fn wrap_file_key(
 
     Ok(WrappedKey {
         format_version: FORMAT_VERSION,
-        nonce,
+        nonce: nonce_bytes,
         ciphertext,
     })
 }
@@ -293,11 +300,12 @@ pub fn unwrap_file_key(
         return Err(CryptoError::InvalidContext);
     }
 
+    let nonce = XNonce::try_from(&wrapped.nonce[..]).map_err(|_| CryptoError::InvalidNonce)?;
     let cipher = XChaCha20Poly1305::new_from_slice(wrapping_key.expose_bytes())
         .map_err(|_| CryptoError::InvalidKey)?;
     let plaintext = cipher
         .decrypt(
-            XNonce::from_slice(&wrapped.nonce),
+            &nonce,
             Payload {
                 msg: &wrapped.ciphertext,
                 aad: key_scope.as_bytes(),
