@@ -569,9 +569,7 @@ impl LocalVault {
         restored.sync_all().await?;
         drop(restored);
 
-        if current
-            && let Err(error) = self.create_snapshot(&original_path).await
-        {
+        if current && let Err(error) = self.create_snapshot(&original_path).await {
             let _ = fs::remove_file(&temporary).await;
             return Err(error);
         }
