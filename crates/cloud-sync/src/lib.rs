@@ -271,7 +271,7 @@ mod tests {
         assert_eq!(first, repeated);
 
         let high = policy
-            .delay_for("operation-b", 40)
+            .delay_for("operation-b", 10)
             .expect("retry allowed before budget");
         assert!(high <= policy.maximum_delay);
         assert!(policy.delay_for("operation-a", 12).is_none());
