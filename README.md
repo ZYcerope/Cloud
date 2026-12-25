@@ -56,7 +56,8 @@ Cloud remains a **local-first drive, not yet a hosted multi-device cloud service
 | Bounded sync command queue | Implemented |
 | Health/status HTTP service | Implemented |
 | Native filesystem watcher and incremental reconciliation | Planned |
-| Image/video image thumbnail generation and cache | Planned |
+| On-demand raster image thumbnails with bounded disk cache | Implemented |
+| PDF/video preview and video thumbnail generation | Planned |
 | Durable local change journal | Planned |
 | Account authentication and device enrollment | Planned |
 | Remote object storage and resumable transfers | Planned |
@@ -142,7 +143,7 @@ See [Performance engineering](docs/PERFORMANCE.md) for the benchmark protocol an
 
 ## Releases
 
-- Current engineering milestone: **0.4.0**
+- Current engineering milestone: **0.4.1**
 - Release notes: [CHANGELOG.md](CHANGELOG.md)
 - Packaging notes: [Linux](packages/linux/README.md) · [macOS](packages/macos/README.md) · [Windows](packages/windows/README.md)
 
