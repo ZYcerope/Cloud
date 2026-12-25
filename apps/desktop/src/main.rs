@@ -1565,6 +1565,115 @@ fn default_vault_root() -> PathBuf {
         .join("Vault")
 }
 
+fn platform_font_name() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "SF Pro Text"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Segoe UI"
+    }
+    #[cfg(target_os = "linux")]
+    {
+        "Inter"
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        "Inter"
+    }
+}
+
+async fn load_duplicates(
+    catalog: Catalog,
+    root: PathBuf,
+    search: String,
+) -> Result<LoadedData, String> {
+    tokio::task::spawn_blocking(move || {
+        let stats = catalog.stats().map_err(|error| error.to_string())?;
+        let listing = catalog
+            .duplicate_listing(&root, &search)
+            .map_err(|error| error.to_string())?;
+        Ok::<_, String>(LoadedData {
+            listing,
+            stats,
+            scan_summary: None,
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+async fn load_selection_data(
+    root: PathBuf,
+    catalog: Option<Catalog>,
+    path: String,
+    is_file: bool,
+    in_trash: bool,
+) -> Result<(String, Vec<SnapshotEntry>), String> {
+    let vault = LocalVault::open(root)
+        .await
+        .map_err(|error| error.to_string())?;
+
+    let preview = if !is_file {
+        String::from("Folder preview is not applicable.")
+    } else if is_previewable_text(&path) {
+        let (bytes, truncated) = vault
+            .read_preview(&path, 8 * 1024)
+            .await
+            .map_err(|error| error.to_string())?;
+        match String::from_utf8(bytes) {
+            Ok(mut contents) => {
+                if truncated {
+                    contents.push_str("\n… Preview limited to 8 KiB.");
+                }
+                contents
+            }
+            Err(_) => String::from("This file is not valid UTF-8 text."),
+        }
+    } else {
+        String::from("Inline preview is currently available for text, Markdown and source files.")
+    };
+
+    let snapshots = if is_file && !in_trash {
+        vault
+            .list_snapshots(&path)
+            .await
+            .map_err(|error| error.to_string())?
+    } else {
+        Vec::new()
+    };
+
+    if is_file && !in_trash {
+        if let Some(catalog) = catalog {
+            let recent_path = path.clone();
+            tokio::task::spawn_blocking(move || {
+                catalog
+                    .record_recent(&recent_path, unix_time_ms())
+                    .map_err(|error| error.to_string())
+            })
+            .await
+            .map_err(|error| error.to_string())??;
+        }
+    }
+
+    Ok((preview, snapshots))
+}
+
+fn is_previewable_text(path: &str) -> bool {
+    matches!(
+        Path::new(path)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "txt" | "md" | "markdown" | "rs" | "py" | "js" | "jsx" | "ts" | "tsx"
+            | "json" | "csv" | "toml" | "yaml" | "yml" | "xml" | "html" | "css"
+            | "log" | "ini" | "sh" | "go" | "c" | "h" | "cpp" | "hpp"
+    )
+}
+
 fn normalize_path(path: &Path) -> String {
     path.components()
         .filter_map(|component| match component {
@@ -1593,80 +1702,78 @@ fn file_icon(entry: &CatalogEntry, size: f32) -> Element<'static, Message> {
 
     let (start, end, label, artwork) = if entry.is_directory {
         (
-            "#55B8FF",
-            "#3977F4",
-            "DIR",
-            r##"<path d="M14 25c0-2.2 1.8-4 4-4h10l5 5h17c2.2 0 4 1.8 4 4v15c0 2.2-1.8 4-4 4H18c-2.2 0-4-1.8-4-4V25Z" fill="#FFFFFF" opacity=".96"/><path d="M14 31h40l-4 17H18c-2.2 0-4-1.8-4-4V31Z" fill="#DCEBFF" opacity=".9"/><path d="M19 35h25" stroke="#8EC9FF" stroke-width="2.5" stroke-linecap="round"/>"##,
+            "#83D4FF",
+            "#367FE8",
+            "FOLDER",
+            r##"<path d="M11 23h9l5 5h16c2 0 4 2 4 4v15c0 2-2 4-4 4H12c-2 0-4-2-4-4V27c0-2 1-4 3-4Z" fill="#FFFFFF" opacity=".98"/><path d="M8 32h38l-4 17H12c-2 0-4-2-4-4V32Z" fill="#DCEEFF"/><path d="M15 37h23" stroke="#76BFFF" stroke-width="2.5" stroke-linecap="round"/>"##,
         )
     } else {
         match extension.as_str() {
             "pdf" => (
-                "#FF8B85",
-                "#E54F70",
+                "#A9D7FF",
+                "#4C8FE8",
                 "PDF",
-                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF" opacity=".97"/><path d="M38 13v10h9" fill="#FFD9DF"/><path d="M26 32h15M26 38h12M26 44h10" stroke="#E75A73" stroke-width="2.7" stroke-linecap="round"/><path d="M23 27h9" stroke="#FFB4C0" stroke-width="3" stroke-linecap="round"/>"##,
+                r##"<path d="M20 13h17l9 9v29H20V13Z" fill="#FFFFFF"/><path d="M37 13v10h9" fill="#DCEEFF"/><path d="M25 32h16M25 38h13M25 44h10" stroke="#4D91E8" stroke-width="2.6" stroke-linecap="round"/>"##,
             ),
-            "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => (
-                "#BE9AFF",
-                "#765CEB",
-                "IMG",
-                r##"<rect x="17" y="16" width="32" height="31" rx="6" fill="#FFFFFF" opacity=".97"/><circle cx="39" cy="25" r="4" fill="#FFC85A"/><path d="m20 42 10-11 7 7 5-5 7 9H20Z" fill="#70D8C0"/><path d="m20 42 8-8 5 5" fill="none" stroke="#5CB6EF" stroke-width="2" stroke-linecap="round"/>"##,
+            "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "bmp" | "heic" => (
+                "#BDE4FF",
+                "#4A9BEF",
+                "IMAGE",
+                r##"<rect x="16" y="15" width="32" height="32" rx="6" fill="#FFFFFF"/><circle cx="39" cy="24" r="4" fill="#72BDF5"/><path d="m19 42 10-11 7 7 5-5 6 9H19Z" fill="#9CCFFF"/>"##,
             ),
-            "mp4" | "mov" | "mkv" | "webm" => (
-                "#FF9CBB",
-                "#D956A1",
-                "MOV",
-                r##"<rect x="16" y="17" width="34" height="29" rx="7" fill="#FFFFFF" opacity=".96"/><path d="m29 24 13 7.5L29 39V24Z" fill="#DD62A4"/><path d="M20 21h5M20 42h5M42 21h4M42 42h4" stroke="#FFC8DC" stroke-width="2" stroke-linecap="round"/>"##,
+            "mp4" | "mov" | "mkv" | "webm" | "avi" => (
+                "#9ED6FF",
+                "#367FD8",
+                "VIDEO",
+                r##"<rect x="15" y="17" width="34" height="29" rx="6" fill="#FFFFFF"/><path d="m28 23 14 8.5L28 40V23Z" fill="#4C91E8"/><path d="M18 20h5M18 42h5M42 20h4M42 42h4" stroke="#9ACBFA" stroke-width="2" stroke-linecap="round"/>"##,
             ),
-            "mp3" | "wav" | "flac" | "aac" | "ogg" => (
-                "#FFC16E",
-                "#EA873F",
+            "mp3" | "wav" | "flac" | "aac" | "ogg" | "m4a" => (
+                "#A9D9FF",
+                "#4C90E2",
                 "AUDIO",
-                r##"<path d="M31 17v22.5a6.5 6.5 0 1 1-4-6V23l19-4v17.5a6.5 6.5 0 1 1-4-6V17l-11 2Z" fill="#FFFFFF" opacity=".97"/><path d="M34 24v4M38 22v7M42 21v8" stroke="#FFE5B6" stroke-width="2" stroke-linecap="round"/>"##,
+                r##"<path d="M31 17v22.5a6.5 6.5 0 1 1-4-6V23l19-4v17.5a6.5 6.5 0 1 1-4-6V17l-11 2Z" fill="#FFFFFF"/><path d="M34 24v4M38 22v7M42 21v8" stroke="#73B5F0" stroke-width="2" stroke-linecap="round"/>"##,
             ),
             "zip" | "7z" | "rar" | "tar" | "gz" => (
-                "#FFD06E",
-                "#D89639",
-                "ZIP",
-                r##"<path d="M23 14h20v36H23z" fill="#FFFFFF" opacity=".97"/><path d="M31 14v5h4v5h-4v5h4v5h-4v5h4v5h-4v6" stroke="#D79B3C" stroke-width="3" stroke-linejoin="round"/><path d="M26 19h3M39 19h2" stroke="#FFE6B8" stroke-width="2" stroke-linecap="round"/>"##,
+                "#C3E2FF",
+                "#5C99E7",
+                "ARCHIVE",
+                r##"<path d="M22 14h20v36H22z" fill="#FFFFFF"/><path d="M30 14v5h4v5h-4v5h4v5h-4v5h4v5h-4v6" stroke="#4E91DF" stroke-width="3" stroke-linejoin="round"/><path d="M25 19h3M39 19h2" stroke="#A1CFFF" stroke-width="2" stroke-linecap="round"/>"##,
             ),
-            "rs" | "py" | "js" | "ts" | "go" | "toml" | "json" | "html" | "css" => (
-                "#7AB8FF",
-                "#4B6DE0",
+            "rs" | "py" | "js" | "ts" | "go" | "toml" | "json" | "html" | "css" | "yaml" | "yml" => (
+                "#A6D4FF",
+                "#3F82DC",
                 "CODE",
                 r##"<path d="m28 22-10 10 10 10M38 22l10 10-10 10M35 18l-6 28" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>"##,
             ),
-            "csv" | "xls" | "xlsx" => (
-                "#65D5A4",
-                "#269B78",
+            "csv" | "xls" | "xlsx" | "ods" => (
+                "#B6DEFF",
+                "#4F91DE",
                 "SHEET",
-                r##"<rect x="17" y="15" width="31" height="34" rx="4" fill="#FFFFFF" opacity=".97"/><path d="M17 26h31M17 37h31M28 26v23M38 26v23" stroke="#3EB58A" stroke-width="2"/><path d="m22 31 3 3-3 3" stroke="#8FE4BD" stroke-width="1.7" fill="none"/>"##,
+                r##"<rect x="17" y="15" width="31" height="34" rx="4" fill="#FFFFFF"/><path d="M17 26h31M17 37h31M28 26v23M38 26v23" stroke="#4C91DF" stroke-width="2"/>"##,
             ),
-            "md" | "txt" | "doc" | "docx" | "rtf" => (
-                "#6ECDF4",
-                "#367ED8",
+            "md" | "txt" | "doc" | "docx" | "rtf" | "odt" => (
+                "#B8E0FF",
+                "#508DDF",
                 "DOC",
-                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF" opacity=".97"/><path d="M38 13v10h9" fill="#DCEEFF"/><path d="M26 31h15M26 37h15M26 43h11" stroke="#4B9BEA" stroke-width="2.5" stroke-linecap="round"/>"##,
+                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF"/><path d="M38 13v10h9" fill="#DCEEFF"/><path d="M26 31h15M26 37h15M26 43h11" stroke="#4B91E6" stroke-width="2.5" stroke-linecap="round"/>"##,
             ),
             _ => (
-                "#AAB9D1",
-                "#71839F",
+                "#C8DFF5",
+                "#6A96C4",
                 "FILE",
-                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF" opacity=".96"/><path d="M38 13v10h9" fill="#E5ECF6"/><path d="M26 33h14M26 39h10" stroke="#8498B6" stroke-width="2.5" stroke-linecap="round"/>"##,
+                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF"/><path d="M38 13v10h9" fill="#E4F0FC"/><path d="M26 33h14M26 39h10" stroke="#7FA6CF" stroke-width="2.5" stroke-linecap="round"/>"##,
             ),
         }
     };
 
     let svg_data = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{start}"/><stop offset="1" stop-color="{end}"/></linearGradient><linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".26"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs><rect x="1" y="1" width="62" height="62" rx="17" fill="url(#g)"/><path d="M18 2h28c9 0 16 7 16 16v3H2v-3C2 9 9 2 18 2Z" fill="url(#gloss)"/>{artwork}<text x="32" y="57" text-anchor="middle" font-family="Inter,Segoe UI,sans-serif" font-size="6.5" font-weight="700" letter-spacing=".7" fill="#FFFFFF" opacity=".88">{label}</text></svg>"##
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{start}"/><stop offset="1" stop-color="{end}"/></linearGradient><linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".3"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs><rect x="1" y="1" width="62" height="62" rx="17" fill="url(#g)"/><path d="M18 2h28c9 0 16 7 16 16v3H2v-3C2 9 9 2 18 2Z" fill="url(#gloss)"/>{artwork}<text x="32" y="58" text-anchor="middle" font-family="Inter,Segoe UI,sans-serif" font-size="5.8" font-weight="700" letter-spacing=".5" fill="#FFFFFF" opacity=".9">{label}</text></svg>"##
     );
 
-    iced::widget::svg(iced::widget::svg::Handle::from_memory(
-        svg_data.into_bytes(),
-    ))
-    .width(Length::Fixed(size))
-    .height(Length::Fixed(size))
-    .into()
+    iced::widget::svg(iced::widget::svg::Handle::from_memory(svg_data.into_bytes()))
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .into()
 }
 
 fn card_style(_: &Theme) -> container::Style {
