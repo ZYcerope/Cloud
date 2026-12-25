@@ -5,8 +5,8 @@ use std::{
 };
 
 use cloud_catalog::{
-    default_catalog_path, unix_time_ms, Catalog, CatalogEntry, CatalogListing, CatalogStats,
-    CatalogView, MAX_LIST_ENTRIES,
+    Catalog, CatalogEntry, CatalogListing, CatalogStats, CatalogView, MAX_LIST_ENTRIES,
+    default_catalog_path, unix_time_ms,
 };
 use cloud_storage::LocalVault;
 use iced::{
@@ -110,7 +110,10 @@ impl App {
             Ok(catalog) => (Some(catalog), String::from("Preparing your local drive…")),
             Err(error) => {
                 eprintln!("Cloud catalog initialization failed: {error}");
-                (None, format!("Could not open local metadata catalog: {error}"))
+                (
+                    None,
+                    format!("Could not open local metadata catalog: {error}"),
+                )
             }
         };
         let initially_loading = catalog.is_some();
@@ -180,7 +183,11 @@ impl App {
                             ),
                         };
                         if self.selected.as_ref().is_some_and(|selected| {
-                            !self.listing.entries.iter().any(|entry| &entry.relative_path == selected)
+                            !self
+                                .listing
+                                .entries
+                                .iter()
+                                .any(|entry| &entry.relative_path == selected)
                         }) {
                             self.selected = None;
                         }
@@ -211,7 +218,12 @@ impl App {
             }
             Message::SelectEntry(path) => {
                 self.selected = Some(path.clone());
-                if let Some(entry) = self.listing.entries.iter().find(|entry| entry.relative_path == path) {
+                if let Some(entry) = self
+                    .listing
+                    .entries
+                    .iter()
+                    .find(|entry| entry.relative_path == path)
+                {
                     self.rename_name = entry.name.clone();
                     if !entry.is_directory && self.section != Section::Trash {
                         if let Some(catalog) = self.catalog.clone() {
@@ -249,14 +261,7 @@ impl App {
                             catalog
                                 .set_starred(&path, starred)
                                 .map_err(|error| error.to_string())?;
-                            load_catalog_sync(
-                                &catalog,
-                                &root,
-                                &directory,
-                                &search,
-                                section,
-                                false,
-                            )
+                            load_catalog_sync(&catalog, &root, &directory, &search, section, false)
                         })
                         .await
                         .map_err(|error| error.to_string())?
@@ -317,7 +322,10 @@ impl App {
                 self.loading = true;
                 let root = self.vault_root.clone();
                 let directory = self.current_dir.clone();
-                Task::perform(import_files(root, directory, files), Message::ImportFinished)
+                Task::perform(
+                    import_files(root, directory, files),
+                    Message::ImportFinished,
+                )
             }
             Message::FilesPicked(_) => Task::none(),
             Message::ImportFinished(result) => {
@@ -345,7 +353,8 @@ impl App {
             Message::CreateFolder => {
                 let name = self.new_folder_name.trim().to_owned();
                 if !valid_item_name(&name) {
-                    self.status = String::from("Enter a valid folder name without path separators.");
+                    self.status =
+                        String::from("Enter a valid folder name without path separators.");
                     return Task::none();
                 }
                 self.loading = true;
@@ -491,9 +500,7 @@ impl App {
         container(row![sidebar, main].spacing(0))
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(|_| {
-                container::Style::default().background(Color::WHITE)
-            })
+            .style(|_| container::Style::default().background(Color::WHITE))
             .into()
     }
 
@@ -513,13 +520,20 @@ impl App {
                 });
 
             button(
-                row![icon, text(label).size(13).color(Color::from_rgb8(48, 55, 66))]
-                    .spacing(11)
-                    .align_y(Alignment::Center),
+                row![
+                    icon,
+                    text(label).size(13).color(Color::from_rgb8(48, 55, 66))
+                ]
+                .spacing(11)
+                .align_y(Alignment::Center),
             )
             .width(Length::Fill)
             .padding([7, 9])
-            .style(if active { button::secondary } else { button::text })
+            .style(if active {
+                button::secondary
+            } else {
+                button::text
+            })
             .on_press(Message::SectionChanged(section))
         };
 
@@ -530,9 +544,7 @@ impl App {
                         .size(10)
                         .color(Color::from_rgb8(119, 130, 147)),
                     Space::new().width(Length::Fill),
-                    text("●")
-                        .size(9)
-                        .color(Color::from_rgb8(36, 190, 130)),
+                    text("●").size(9).color(Color::from_rgb8(36, 190, 130)),
                 ]
                 .align_y(Alignment::Center),
                 text(format_size(self.stats.used_bytes))
@@ -544,13 +556,17 @@ impl App {
                 ))
                 .size(11)
                 .color(Color::from_rgb8(111, 124, 143)),
-                container(text("Available on this device").size(10).color(Color::from_rgb8(33, 116, 208)))
-                    .padding([5, 8])
-                    .style(|_| {
-                        container::Style::default()
-                            .background(Color::from_rgb8(235, 245, 255))
-                            .border(Border::default().rounded(8.0))
-                    }),
+                container(
+                    text("Available on this device")
+                        .size(10)
+                        .color(Color::from_rgb8(33, 116, 208))
+                )
+                .padding([5, 8])
+                .style(|_| {
+                    container::Style::default()
+                        .background(Color::from_rgb8(235, 245, 255))
+                        .border(Border::default().rounded(8.0))
+                }),
             ]
             .spacing(9),
         )
@@ -632,13 +648,11 @@ impl App {
         .width(Length::Fixed(252.0))
         .height(Length::Fill)
         .style(|_| {
-            container::Style::default()
-                .background(Color::WHITE)
-                .border(
-                    Border::default()
-                        .color(Color::from_rgb8(236, 240, 246))
-                        .width(1.0),
-                )
+            container::Style::default().background(Color::WHITE).border(
+                Border::default()
+                    .color(Color::from_rgb8(236, 240, 246))
+                    .width(1.0),
+            )
         })
         .into()
     }
@@ -674,9 +688,7 @@ impl App {
 
         let header = row![
             column![
-                text(title)
-                    .size(29)
-                    .color(Color::from_rgb8(27, 42, 65)),
+                text(title).size(29).color(Color::from_rgb8(27, 42, 65)),
                 text(subtitle)
                     .size(12)
                     .color(Color::from_rgb8(132, 145, 163)),
@@ -757,9 +769,7 @@ impl App {
 
         let mut file_rows = column![
             row![
-                text("NAME")
-                    .size(10)
-                    .color(Color::from_rgb8(145, 156, 172)),
+                text("NAME").size(10).color(Color::from_rgb8(145, 156, 172)),
                 Space::new().width(Length::Fill),
                 text("MODIFIED")
                     .size(10)
@@ -800,7 +810,8 @@ impl App {
                         .size(18)
                         .color(Color::from_rgb8(58, 73, 94)),
                         text(match self.section {
-                            Section::Trash => "Deleted items will appear here so you can restore them later.",
+                            Section::Trash =>
+                                "Deleted items will appear here so you can restore them later.",
                             _ => "Add files or create a folder to start organizing your library.",
                         })
                         .size(12)
@@ -875,9 +886,7 @@ impl App {
         let is_selected = self.selected.as_deref() == Some(entry.relative_path.as_str());
         let action = if self.section == Section::Trash {
             Message::SelectEntry(entry.relative_path.clone())
-        } else if entry.is_directory
-            && self.section == Section::AllFiles
-            && self.search.is_empty()
+        } else if entry.is_directory && self.section == Section::AllFiles && self.search.is_empty()
         {
             Message::EnterDirectory(entry.relative_path.clone())
         } else {
@@ -928,25 +937,27 @@ impl App {
         })
         .on_press(action);
 
-        let trailing: Element<'_, Message> = if self.section == Section::Trash {
-            text("↗").size(14).color(Color::from_rgb8(145, 156, 172)).into()
-        } else {
-            button(
-                text(if entry.starred { "★" } else { "☆" })
-                    .size(17)
-                    .color(if entry.starred {
+        let trailing: Element<'_, Message> =
+            if self.section == Section::Trash {
+                text("↗")
+                    .size(14)
+                    .color(Color::from_rgb8(145, 156, 172))
+                    .into()
+            } else {
+                button(text(if entry.starred { "★" } else { "☆" }).size(17).color(
+                    if entry.starred {
                         Color::from_rgb8(225, 164, 48)
                     } else {
                         Color::from_rgb8(160, 166, 175)
-                    }),
-            )
-            .style(button::text)
-            .on_press(Message::ToggleFavorite(
-                entry.relative_path.clone(),
-                !entry.starred,
-            ))
-            .into()
-        };
+                    },
+                ))
+                .style(button::text)
+                .on_press(Message::ToggleFavorite(
+                    entry.relative_path.clone(),
+                    !entry.starred,
+                ))
+                .into()
+            };
 
         container(
             row![row_button, trailing]
@@ -964,10 +975,12 @@ impl App {
             return self.trash_details_panel();
         }
 
-        let selected = self
-            .selected
-            .as_ref()
-            .and_then(|path| self.listing.entries.iter().find(|entry| &entry.relative_path == path));
+        let selected = self.selected.as_ref().and_then(|path| {
+            self.listing
+                .entries
+                .iter()
+                .find(|entry| &entry.relative_path == path)
+        });
 
         let content = if let Some(entry) = selected {
             column![
@@ -986,7 +999,9 @@ impl App {
                 .size(11)
                 .color(Color::from_rgb8(130, 137, 147)),
                 rule::horizontal(1),
-                text("LOCATION").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("LOCATION")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text(entry.relative_path.clone())
                     .size(11)
                     .color(Color::from_rgb8(73, 80, 90)),
@@ -997,9 +1012,13 @@ impl App {
                     format_size(entry.size_bytes)
                 })
                 .size(12),
-                text("MODIFIED").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("MODIFIED")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text(relative_modified(entry.modified_unix_ms)).size(12),
-                text("AVAILABILITY").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("AVAILABILITY")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text("Stored on this device")
                     .size(12)
                     .color(Color::from_rgb8(73, 80, 90)),
@@ -1015,7 +1034,9 @@ impl App {
                     !entry.starred,
                 )),
                 Space::new().height(Length::Fixed(4.0)),
-                text("RENAME").size(10).color(Color::from_rgb8(140, 147, 157)),
+                text("RENAME")
+                    .size(10)
+                    .color(Color::from_rgb8(140, 147, 157)),
                 text_input("New name", &self.rename_name).on_input(Message::RenameNameChanged),
                 button(text("Save name").size(11))
                     .style(button::secondary)
@@ -1070,10 +1091,12 @@ impl App {
     }
 
     fn trash_details_panel(&self) -> Element<'_, Message> {
-        let selected = self
-            .selected
-            .as_ref()
-            .and_then(|path| self.listing.entries.iter().find(|entry| &entry.relative_path == path));
+        let selected = self.selected.as_ref().and_then(|path| {
+            self.listing
+                .entries
+                .iter()
+                .find(|entry| &entry.relative_path == path)
+        });
 
         let content = if let Some(entry) = selected {
             column![
@@ -1158,16 +1181,11 @@ impl App {
 
 
 
-async fn load_trash(
-    catalog: Catalog,
-    root: PathBuf,
-    search: String,
-) -> Result<LoadedData, String> {
-    let stats = tokio::task::spawn_blocking(move || {
-        catalog.stats().map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())??;
+async fn load_trash(catalog: Catalog, root: PathBuf, search: String) -> Result<LoadedData, String> {
+    let stats =
+        tokio::task::spawn_blocking(move || catalog.stats().map_err(|error| error.to_string()))
+            .await
+            .map_err(|error| error.to_string())??;
 
     let vault = LocalVault::open(root)
         .await
@@ -1414,32 +1432,30 @@ fn file_icon(entry: &CatalogEntry, size: f32) -> Element<'static, Message> {
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{start}"/><stop offset="1" stop-color="{end}"/></linearGradient><linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".26"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs><rect x="1" y="1" width="62" height="62" rx="17" fill="url(#g)"/><path d="M18 2h28c9 0 16 7 16 16v3H2v-3C2 9 9 2 18 2Z" fill="url(#gloss)"/>{artwork}<text x="32" y="57" text-anchor="middle" font-family="Inter,Segoe UI,sans-serif" font-size="6.5" font-weight="700" letter-spacing=".7" fill="#FFFFFF" opacity=".88">{label}</text></svg>"##
     );
 
-    iced::widget::svg(iced::widget::svg::Handle::from_memory(svg_data.into_bytes()))
-        .width(Length::Fixed(size))
-        .height(Length::Fixed(size))
-        .into()
+    iced::widget::svg(iced::widget::svg::Handle::from_memory(
+        svg_data.into_bytes(),
+    ))
+    .width(Length::Fixed(size))
+    .height(Length::Fixed(size))
+    .into()
 }
 
 fn card_style(_: &Theme) -> container::Style {
-    container::Style::default()
-        .background(Color::WHITE)
-        .border(
-            Border::default()
-                .color(Color::from_rgb8(231, 237, 245))
-                .width(1.0)
-                .rounded(16.0),
-        )
+    container::Style::default().background(Color::WHITE).border(
+        Border::default()
+            .color(Color::from_rgb8(231, 237, 245))
+            .width(1.0)
+            .rounded(16.0),
+    )
 }
 
 fn row_style(_: &Theme) -> container::Style {
-    container::Style::default()
-        .background(Color::WHITE)
-        .border(
-            Border::default()
-                .color(Color::from_rgb8(239, 243, 248))
-                .width(0.7)
-                .rounded(11.0),
-        )
+    container::Style::default().background(Color::WHITE).border(
+        Border::default()
+            .color(Color::from_rgb8(239, 243, 248))
+            .width(0.7)
+            .rounded(11.0),
+    )
 }
 
 fn file_type_label(name: &str) -> &'static str {
