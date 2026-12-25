@@ -2,7 +2,7 @@
   <img src="assets/brand/cloud-mark.svg" width="88" height="88" alt="Cloud">
   <h1>Cloud</h1>
   <p><strong>A calm, fast home for your files.</strong></p>
-  <p>Rust desktop · Local first · Private by design · Clean white interface</p>
+  <p>Rust desktop · Local first · Fast file library · Clean white interface</p>
   <img src="https://img.shields.io/badge/version-0.1.4-111111?style=flat-square" alt="Version 0.1.4">
   <img src="https://img.shields.io/badge/Rust-1.101.0-111111?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/License-Apache--2.0-111111?style=flat-square" alt="Apache 2.0">
