@@ -154,7 +154,7 @@ jobs:
           <a href="{run_url}"><img src="assets/demos/cloud-library-tour.gif" width="100%" alt="Animated preview of the Cloud file library walkthrough"></a>
 
           ### Smart collections and duplicate detection
-          <a href="{run_url}"><img src="assets/demos/cloud-collections-preview.gif" width="100%" alt="Animated preview of Cloud smart collections and duplicate detection"></a>
+          <a href="{run_url}"><img src="assets/demos/cloud-collections-tour.gif" width="100%" alt="Animated preview of Cloud smart collections and duplicate detection"></a>
 
           **GIF walkthrough files:** [Open the Actions run and download the `cloud-0.4.2-demo-captures` artifact]({run_url}) for both GIF walkthroughs and `ffprobe` metadata.
 
