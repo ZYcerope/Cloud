@@ -8,5 +8,6 @@ repository.workspace = true
 description = "Native cross-platform desktop drive for Cloud"
 
 [dependencies]
+cloud-storage.workspace = true
 iced.workspace = true
 rfd.workspace = true
