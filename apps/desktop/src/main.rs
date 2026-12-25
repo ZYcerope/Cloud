@@ -994,7 +994,7 @@ impl App {
                 if self.confirm_delete {
                     column![
                         text("Delete this item?").size(12),
-                        text("Non-empty folders are kept safe.").size(10),
+                        text("Folders with files are kept safe.").size(10),
                         row![
                             button("Cancel")
                                 .style(button::text)
