@@ -5,7 +5,9 @@
 //! an interrupted filesystem walk cannot erase the last complete snapshot.
 
 use std::{
+    collections::{BTreeMap, HashMap},
     fs,
+    io::{BufReader, Read},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -23,6 +25,9 @@ pub enum CatalogView {
     All,
     Recent,
     Favorites,
+    Images,
+    Documents,
+    Media,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +41,7 @@ pub struct CatalogEntry {
     pub modified_unix_ms: u64,
     pub last_activity_unix_ms: u64,
     pub starred: bool,
+    pub duplicate_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,12 +228,28 @@ impl Catalog {
         view: CatalogView,
     ) -> Result<CatalogListing, CatalogError> {
         let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
-        let ordering = match view {
-            CatalogView::All => "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE",
-            CatalogView::Recent => "last_activity_unix_ms DESC, name COLLATE NOCASE",
-            CatalogView::Favorites => {
-                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE"
-            }
+        let (ordering, type_filter) = match view {
+            CatalogView::All => (
+                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE",
+                "",
+            ),
+            CatalogView::Recent => ("last_activity_unix_ms DESC, name COLLATE NOCASE", ""),
+            CatalogView::Favorites => (
+                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE",
+                "",
+            ),
+            CatalogView::Images => (
+                "name COLLATE NOCASE",
+                "AND is_directory = 0 AND (lower(name) LIKE '%.png' OR lower(name) LIKE '%.jpg' OR lower(name) LIKE '%.jpeg' OR lower(name) LIKE '%.webp' OR lower(name) LIKE '%.gif' OR lower(name) LIKE '%.bmp' OR lower(name) LIKE '%.tif' OR lower(name) LIKE '%.tiff' OR lower(name) LIKE '%.heic' OR lower(name) LIKE '%.svg')",
+            ),
+            CatalogView::Documents => (
+                "name COLLATE NOCASE",
+                "AND is_directory = 0 AND (lower(name) LIKE '%.pdf' OR lower(name) LIKE '%.doc' OR lower(name) LIKE '%.docx' OR lower(name) LIKE '%.odt' OR lower(name) LIKE '%.rtf' OR lower(name) LIKE '%.txt' OR lower(name) LIKE '%.md' OR lower(name) LIKE '%.pages' OR lower(name) LIKE '%.csv' OR lower(name) LIKE '%.xls' OR lower(name) LIKE '%.xlsx')",
+            ),
+            CatalogView::Media => (
+                "name COLLATE NOCASE",
+                "AND is_directory = 0 AND (lower(name) LIKE '%.mp4' OR lower(name) LIKE '%.mov' OR lower(name) LIKE '%.mkv' OR lower(name) LIKE '%.webm' OR lower(name) LIKE '%.avi' OR lower(name) LIKE '%.mp3' OR lower(name) LIKE '%.wav' OR lower(name) LIKE '%.flac' OR lower(name) LIKE '%.aac' OR lower(name) LIKE '%.ogg' OR lower(name) LIKE '%.m4a')",
+            ),
         };
         let sql = format!(
             "SELECT id, name, relative_path, parent_path, is_directory, size_bytes,
@@ -237,6 +259,7 @@ impl Catalog {
                AND (?2 = '' OR instr(lower(name), lower(?2)) > 0)
                AND (?3 = 0 OR last_activity_unix_ms > 0)
                AND (?4 = 0 OR starred = 1)
+               {type_filter}
              ORDER BY {ordering}
              LIMIT ?5"
         );
@@ -329,6 +352,133 @@ impl Catalog {
         Ok(())
     }
 
+    /// Finds exact-content duplicates using a size prefilter and streaming BLAKE3 hashes.
+    /// Candidate bytes are read in a fixed 1 MiB buffer and never loaded into memory at once.
+    pub fn duplicate_listing(
+        &self,
+        root: impl AsRef<Path>,
+        query: &str,
+    ) -> Result<CatalogListing, CatalogError> {
+        let root = fs::canonicalize(root.as_ref())?;
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let mut statement = connection.prepare(
+            "SELECT id, name, relative_path, parent_path, is_directory, size_bytes,
+                    modified_unix_ms, last_activity_unix_ms, starred
+             FROM files
+             WHERE is_directory = 0
+               AND (?1 = '' OR instr(lower(name), lower(?1)) > 0)
+             ORDER BY size_bytes DESC, name COLLATE NOCASE",
+        )?;
+        let rows = statement.query_map(params![query.trim()], row_to_entry)?;
+        let mut by_size: BTreeMap<u64, Vec<CatalogEntry>> = BTreeMap::new();
+        for row in rows {
+            let entry = row?;
+            by_size.entry(entry.size_bytes).or_default().push(entry);
+        }
+        drop(statement);
+        drop(connection);
+
+        let mut duplicates = Vec::new();
+        let mut buffer = vec![0_u8; 1024 * 1024];
+
+        for (_size, candidates) in by_size {
+            if candidates.len() < 2 {
+                continue;
+            }
+
+            let mut by_digest: HashMap<String, Vec<CatalogEntry>> = HashMap::new();
+            for entry in candidates {
+                let candidate = root.join(&entry.relative_path);
+                let Ok(link_metadata) = fs::symlink_metadata(&candidate) else {
+                    continue;
+                };
+                if link_metadata.file_type().is_symlink() || !link_metadata.is_file() {
+                    continue;
+                }
+
+                let Ok(canonical) = fs::canonicalize(&candidate) else {
+                    continue;
+                };
+                if !canonical.starts_with(&root) {
+                    continue;
+                }
+
+                let Ok(before) = fs::metadata(&canonical) else {
+                    continue;
+                };
+                if !before.is_file() || before.len() != entry.size_bytes {
+                    continue;
+                }
+                let before_modified = before
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|time| time.as_nanos());
+
+                let Ok(file) = fs::File::open(&canonical) else {
+                    continue;
+                };
+                let mut reader = BufReader::with_capacity(1024 * 1024, file);
+                let mut hasher = blake3::Hasher::new();
+                let mut failed = false;
+                loop {
+                    match reader.read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(read) => {
+                            hasher.update(&buffer[..read]);
+                        }
+                        Err(_) => {
+                            failed = true;
+                            break;
+                        }
+                    }
+                }
+                if failed {
+                    continue;
+                }
+
+                let Ok(after) = fs::metadata(&canonical) else {
+                    continue;
+                };
+                let after_modified = after
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|time| time.as_nanos());
+                if after.len() != before.len() || after_modified != before_modified {
+                    continue;
+                }
+
+                by_digest
+                    .entry(hasher.finalize().to_hex().to_string())
+                    .or_default()
+                    .push(entry);
+            }
+
+            for mut group in by_digest.into_values().filter(|group| group.len() > 1) {
+                let copies = group.len();
+                for entry in &mut group {
+                    entry.duplicate_count = copies;
+                }
+                duplicates.extend(group);
+            }
+        }
+
+        duplicates.sort_by(|left, right| {
+            right
+                .duplicate_count
+                .cmp(&left.duplicate_count)
+                .then_with(|| right.size_bytes.cmp(&left.size_bytes))
+                .then_with(|| left.relative_path.cmp(&right.relative_path))
+        });
+        let truncated = duplicates.len() > MAX_LIST_ENTRIES;
+        duplicates.truncate(MAX_LIST_ENTRIES);
+        Ok(CatalogListing {
+            entries: duplicates,
+            truncated,
+        })
+    }
+
     pub fn stats(&self) -> Result<CatalogStats, CatalogError> {
         let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
         let (files, folders, bytes): (i64, i64, i64) = connection.query_row(
@@ -376,6 +526,7 @@ fn row_to_entry(row: &Row<'_>) -> rusqlite::Result<CatalogEntry> {
         modified_unix_ms: modified.max(0) as u64,
         last_activity_unix_ms: last_used.max(0) as u64,
         starred: row.get::<_, i64>(8)? != 0,
+        duplicate_count: 0,
     })
 }
 
@@ -537,6 +688,51 @@ mod tests {
         assert_eq!(renamed.last_activity_unix_ms, 9876);
         assert_eq!(renamed.parent_path, "after");
         assert!(catalog.get("before/notes.md").expect("query").is_none());
+    }
+
+    #[test]
+    fn smart_collections_filter_by_file_type() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(&root).expect("vault");
+        fs::write(root.join("photo.png"), b"image").expect("image");
+        fs::write(root.join("report.pdf"), b"document").expect("document");
+        fs::write(root.join("movie.mp4"), b"media").expect("media");
+        fs::write(root.join("archive.zip"), b"other").expect("archive");
+
+        let catalog = Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog");
+        catalog.scan_root(&root).expect("scan");
+
+        assert_eq!(
+            catalog.list(None, "", CatalogView::Images).expect("images").entries[0].name,
+            "photo.png"
+        );
+        assert_eq!(
+            catalog.list(None, "", CatalogView::Documents).expect("documents").entries[0].name,
+            "report.pdf"
+        );
+        assert_eq!(
+            catalog.list(None, "", CatalogView::Media).expect("media").entries[0].name,
+            "movie.mp4"
+        );
+    }
+
+    #[test]
+    fn duplicate_detection_groups_exact_content_with_size_prefilter() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(&root).expect("vault");
+        fs::write(root.join("first.bin"), b"same content").expect("first");
+        fs::write(root.join("second.bin"), b"same content").expect("second");
+        fs::write(root.join("different.bin"), b"other file!").expect("different");
+
+        let catalog = Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog");
+        catalog.scan_root(&root).expect("scan");
+
+        let duplicates = catalog.duplicate_listing(&root, "").expect("duplicates");
+        assert_eq!(duplicates.entries.len(), 2);
+        assert!(duplicates.entries.iter().all(|entry| entry.duplicate_count == 2));
+        assert!(duplicates.entries.iter().all(|entry| entry.name != "different.bin"));
     }
 
     #[test]
