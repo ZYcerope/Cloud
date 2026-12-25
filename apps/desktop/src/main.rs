@@ -481,10 +481,7 @@ impl App {
                         .width(Length::Fill)
                         .on_press(Message::EnterDirectory(selected.relative_path.clone()))
                 } else {
-                    button(text("File preview unavailable").size(10))
-                        .style(button::text)
-                        .width(Length::Fill)
-                        .on_press(Message::Refresh)
+                    text("File contents are stored locally.").size(10).into()
                 },
                 text(format!("Size · {}", if selected.is_directory { "—".to_owned() } else { format_size(selected.size_bytes) })).size(11),
                 text(format!("Modified · {}", relative_modified(selected.modified_unix_ms))).size(11),
