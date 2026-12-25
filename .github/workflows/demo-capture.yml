@@ -95,7 +95,11 @@ jobs:
           sleep 2
           wait "$RECORDER"
 
-          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,avg_frame_rate -of csv=p=0 artifacts/*.mp4 | tee artifacts/video-metadata.txt
+          : > artifacts/video-metadata.txt
+          for video in artifacts/*.mp4; do
+            printf '%s ' "$(basename "$video")" >> artifacts/video-metadata.txt
+            ffprobe -v error -select_streams v:0 -show_entries stream=width,height,avg_frame_rate -of csv=p=0 "$video" >> artifacts/video-metadata.txt
+          done
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: cloud-0.4.1-demo-captures
