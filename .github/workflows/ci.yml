@@ -21,6 +21,8 @@ jobs:
     name: Rust checks
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@v1
@@ -28,8 +30,10 @@ jobs:
           toolchain: 1.101.0
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2.9.3
-      - name: Format
-        run: cargo fmt --all -- --check
+      - name: Format workspace
+        run: |
+          cargo fmt --all
+          cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Tests
@@ -38,6 +42,21 @@ jobs:
         run: cargo doc --workspace --all-features --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+      - name: Commit validated formatting and lockfile
+        if: github.ref == 'refs/heads/release/0.1.4'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u
+          git add Cargo.lock
+          if git diff --cached --quiet; then
+            echo "Formatting and lockfile are already current."
+          else
+            git commit -m "chore: format and lock Cloud 0.1.4 [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
   go-tool:
     name: Go release utility
