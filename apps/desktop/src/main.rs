@@ -8,7 +8,7 @@ use cloud_catalog::{
     Catalog, CatalogEntry, CatalogListing, CatalogStats, CatalogView, MAX_LIST_ENTRIES,
     default_catalog_path, unix_time_ms,
 };
-use cloud_storage::LocalVault;
+use cloud_storage::{LocalVault, SnapshotEntry};
 use iced::{
     Alignment, Color, Element, Length, Task, Theme,
     border::Border,
@@ -20,7 +20,7 @@ fn main() -> iced::Result {
     iced::application(App::boot, App::update, App::view)
         .title(|_| String::from("Cloud"))
         .window_size((1480.0, 920.0))
-        .default_font(iced::font::Font::with_name("Inter"))
+        .default_font(iced::font::Font::with_name(platform_font_name()))
         .theme(|_| Theme::Light)
         .run()
 }
@@ -30,6 +30,10 @@ enum Section {
     AllFiles,
     Recents,
     Favorites,
+    Images,
+    Documents,
+    Media,
+    Duplicates,
     Trash,
 }
 
@@ -39,6 +43,10 @@ impl Section {
             Self::AllFiles => "All Files",
             Self::Recents => "Recents",
             Self::Favorites => "Favorites",
+            Self::Images => "Images",
+            Self::Documents => "Documents",
+            Self::Media => "Media",
+            Self::Duplicates => "Duplicates",
             Self::Trash => "Recently Deleted",
         }
     }
@@ -48,6 +56,10 @@ impl Section {
             Self::AllFiles => CatalogView::All,
             Self::Recents => CatalogView::Recent,
             Self::Favorites => CatalogView::Favorites,
+            Self::Images => CatalogView::Images,
+            Self::Documents => CatalogView::Documents,
+            Self::Media => CatalogView::Media,
+            Self::Duplicates => CatalogView::All,
             Self::Trash => CatalogView::All,
         }
     }
@@ -75,9 +87,11 @@ enum Message {
     RequestDelete,
     ConfirmDelete,
     RestoreSelected,
+    CreateSnapshot,
+    RestoreSnapshot(String),
+    SelectionLoaded(String, String, Vec<SnapshotEntry>),
     CancelDelete,
     OperationFinished(Result<String, String>),
-    RecentRecorded,
 }
 
 #[derive(Debug, Clone)]
@@ -99,6 +113,8 @@ struct App {
     rename_name: String,
     selected: Option<String>,
     confirm_delete: bool,
+    preview: String,
+    snapshots: Vec<SnapshotEntry>,
     loading: bool,
     status: String,
 }
@@ -133,6 +149,8 @@ impl App {
             rename_name: String::new(),
             selected: None,
             confirm_delete: false,
+            preview: String::new(),
+            snapshots: Vec::new(),
             loading: initially_loading,
             status: initial_status,
         };
@@ -147,6 +165,11 @@ impl App {
         if self.section == Section::Trash {
             Task::perform(
                 load_trash(catalog, self.vault_root.clone(), self.search.clone()),
+                Message::FilesLoaded,
+            )
+        } else if self.section == Section::Duplicates {
+            Task::perform(
+                load_duplicates(catalog, self.vault_root.clone(), self.search.clone()),
                 Message::FilesLoaded,
             )
         } else {
@@ -199,12 +222,16 @@ impl App {
             Message::SectionChanged(section) => {
                 self.section = section;
                 self.selected = None;
+                self.preview.clear();
+                self.snapshots.clear();
                 self.loading = true;
                 self.refresh_task(false)
             }
             Message::SearchChanged(search) => {
                 self.search = search;
                 self.selected = None;
+                self.preview.clear();
+                self.snapshots.clear();
                 self.loading = true;
                 self.refresh_task(false)
             }
@@ -218,33 +245,42 @@ impl App {
             }
             Message::SelectEntry(path) => {
                 self.selected = Some(path.clone());
-                if let Some(entry) = self
+                self.preview = String::from("Loading preview…");
+                self.snapshots.clear();
+                let Some(entry) = self
                     .listing
                     .entries
                     .iter()
                     .find(|entry| entry.relative_path == path)
-                {
-                    self.rename_name = entry.name.clone();
-                    if !entry.is_directory && self.section != Section::Trash {
-                        if let Some(catalog) = self.catalog.clone() {
-                            return Task::perform(
-                                async move {
-                                    tokio::task::spawn_blocking(move || {
-                                        catalog
-                                            .record_recent(&path, unix_time_ms())
-                                            .map_err(|error| error.to_string())
-                                    })
-                                    .await
-                                    .map_err(|error| error.to_string())?
-                                },
-                                |_| Message::RecentRecorded,
-                            );
+                    .cloned()
+                else {
+                    return Task::none();
+                };
+                self.rename_name = entry.name.clone();
+                let root = self.vault_root.clone();
+                let catalog = self.catalog.clone();
+                let in_trash = self.section == Section::Trash;
+                Task::perform(
+                    load_selection_data(root, catalog, path.clone(), !entry.is_directory, in_trash),
+                    move |result| match result {
+                        Ok((preview, snapshots)) => {
+                            Message::SelectionLoaded(path, preview, snapshots)
                         }
-                    }
+                        Err(error) => Message::SelectionLoaded(
+                            path,
+                            format!("Preview unavailable: {error}"),
+                            Vec::new(),
+                        ),
+                    },
+                )
+            }
+            Message::SelectionLoaded(path, preview, snapshots) => {
+                if self.selected.as_deref() == Some(path.as_str()) {
+                    self.preview = preview;
+                    self.snapshots = snapshots;
                 }
                 Task::none()
             }
-            Message::RecentRecorded => Task::none(),
             Message::ToggleFavorite(path, starred) => {
                 let Some(catalog) = self.catalog.clone() else {
                     self.status = String::from("The local metadata catalog is unavailable.");
@@ -471,6 +507,45 @@ impl App {
                             .await
                             .map_err(|error| error.to_string())?;
                         Ok::<_, String>(String::from("Item restored to its original location."))
+                    },
+                    Message::OperationFinished,
+                )
+            }
+            Message::CreateSnapshot => {
+                let Some(path) = self.selected.clone() else {
+                    return Task::none();
+                };
+                let root = self.vault_root.clone();
+                self.loading = true;
+                Task::perform(
+                    async move {
+                        let vault = LocalVault::open(root)
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        vault
+                            .create_snapshot(&path)
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        Ok::<_, String>(String::from("A local snapshot was created."))
+                    },
+                    Message::OperationFinished,
+                )
+            }
+            Message::RestoreSnapshot(id) => {
+                let root = self.vault_root.clone();
+                self.loading = true;
+                Task::perform(
+                    async move {
+                        let vault = LocalVault::open(root)
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        vault
+                            .restore_snapshot(&id)
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        Ok::<_, String>(String::from(
+                            "Snapshot restored. The previous file version was preserved.",
+                        ))
                     },
                     Message::OperationFinished,
                 )
