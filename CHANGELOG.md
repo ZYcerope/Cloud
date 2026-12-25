@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.4.0] - 2026-12-25
+
+### Added
+- Added a recoverable local Recently Deleted area with original-path metadata, restore support and collision-safe restoration.
+- Added guarded permanent deletion from the trash; non-empty directories remain protected.
+- Added a colorful vector brand mark and generated, color-coded SVG file-type artwork for folders, documents, images, media, archives, code and spreadsheets.
+- Added a dedicated Recently Deleted navigation view with search, restore and permanent-delete actions.
+
+### Changed
+- Reworked the desktop workspace around a pure-white canvas, more generous spacing, refined sidebar navigation and clearer hierarchy.
+- Updated the default UI font family to Inter, with normal platform font fallback.
+- Updated file details and rows to use the same visual icon language.
+- Changed the standard Delete action to move an item into Recently Deleted instead of removing it immediately.
+- Bumped the workspace to version 0.4.0 and refreshed the product documentation.
+
+### Limitations
+- Cloud remains a local-first drive; account authentication, remote object storage, multi-device synchronization, sharing, version history and end-to-end encryption are not implemented.
+- The local trash is on the same device and is not a backup against disk failure or device loss.
+- Permanent deletion of non-empty directories remains blocked.
+- Native filesystem watchers, previews and thumbnail caching are still planned.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added
@@ -51,7 +72,7 @@
 - Bounded sync command channel with explicit backpressure.
 - Axum health and service-status endpoints.
 - CI, release-build and manual package-publishing workflows.
-- Architecture, performance, API, security and release documentation.
+- Architecture, performance, API, security and release notes.
 
 ## [0.1.0] - 2026-12-24
 
