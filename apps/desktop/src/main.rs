@@ -2096,10 +2096,9 @@ mod tests {
         let first = create_image_thumbnail(&root, "sample.png")
             .expect("thumbnail generation")
             .expect("thumbnail bytes");
-        let dimensions =
-            image::image_dimensions_from_memory(&first).expect("thumbnail dimensions");
-        assert!(dimensions.0 <= 360);
-        assert!(dimensions.1 <= 220);
+        let decoded = image::load_from_memory(&first).expect("thumbnail decodes");
+        assert!(decoded.width() <= 360);
+        assert!(decoded.height() <= 220);
 
         let second = create_image_thumbnail(&root, "sample.png")
             .expect("cached thumbnail")
