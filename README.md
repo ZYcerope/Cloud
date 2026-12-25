@@ -69,7 +69,11 @@ Cloud remains a **local-first drive, not yet a hosted multi-device cloud service
 
 ## Screenshots and demo recordings
 
-Cloud does not ship invented screenshots. The repository includes a manual [Cloud demo capture workflow](.github/workflows/demo-capture.yml) that launches the real desktop app in a virtual display and publishes its landscape screenshot and two MP4 walkthroughs as workflow artifacts. Run it from **Actions → Cloud demo capture → Run workflow**. Capture output is a CI artifact, not a committed claim that a particular physical OLED panel was used. The workflow targets 4K landscape output at 60 fps; rendering speed and dropped frames depend on the CI runner and must be checked before publishing the recordings as a performance benchmark.
+The screenshot below is inserted automatically by the manual capture workflow after it has launched the real desktop application. The first capture has not yet been generated; run **Actions → Cloud demo capture → Run workflow** from this feature branch. The workflow publishes the screenshot in the repository and attaches two landscape MP4 walkthroughs to the same Actions run. Output targets 3840×2160 and 60 fps; that encoder target is not a claim of physical OLED playback or guaranteed zero dropped frames.
+
+<!-- CLOUD_DEMO_OUTPUTS_START -->
+*Real app capture pending: run the Cloud demo capture workflow from this feature branch to populate this section with the landscape screenshot and two MP4 links.*
+<!-- CLOUD_DEMO_OUTPUTS_END -->
 
 ## Architecture
 
