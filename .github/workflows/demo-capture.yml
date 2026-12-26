@@ -1,9 +1,8 @@
-name: Cloud demo capture
+name: Cloud 0.4.3 demo capture
 
 on:
   push:
-    branches:
-      - feature/icloud-inspired-0.4
+    branches: [main]
     paths-ignore:
       - README.md
       - "assets/screenshots/**"
@@ -19,28 +18,31 @@ concurrency:
 
 jobs:
   capture:
-    name: Capture real desktop UI
+    name: Capture and verify real desktop media
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          fetch-depth: 1
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: 1.101.0
       - uses: Swatinem/rust-cache@v2.9.3
-      - name: Install desktop and capture dependencies
+      - name: Install X11, FFmpeg and screenshot validation tools
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            ffmpeg xvfb xdotool libxkbcommon-x11-0 \
+            ffmpeg xvfb xdotool python3-pil libxkbcommon-x11-0 \
             libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
             libxrandr-dev libxi-dev libvulkan-dev mesa-vulkan-drivers \
             libasound2-dev libgtk-3-dev
-      - name: Build desktop release binary
-        run: cargo build --release -p cloud-desktop
+      - name: Build optimized desktop capture binary
+        run: cargo build --profile demo -p cloud-desktop
       - name: Seed deterministic demo vault
         run: bash scripts/seed-demo-vault.sh "$RUNNER_TEMP/cloud-demo-vault"
-      - name: Launch desktop and capture landscape image and walkthroughs
+      - name: Launch app and capture 4K still plus efficient motion recording
         env:
           CLOUD_VAULT_DIR: ${{ runner.temp }}/cloud-demo-vault
           CLOUD_INDEX_DB: ${{ runner.temp }}/cloud-demo-catalog.sqlite3
@@ -51,19 +53,26 @@ jobs:
           set -euo pipefail
           export DISPLAY=:99
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime"
-          mkdir -p "$XDG_RUNTIME_DIR"
+          mkdir -p "$XDG_RUNTIME_DIR" artifacts
           chmod 700 "$XDG_RUNTIME_DIR"
+
           Xvfb :99 -screen 0 3840x2160x24 -ac +extension GLX +render -noreset > "$RUNNER_TEMP/xvfb.log" 2>&1 &
           XVFB_PID=$!
           APP_PID=""
-          trap 'if [ -n "$APP_PID" ]; then kill "$APP_PID" 2>/dev/null || true; fi; kill "$XVFB_PID" 2>/dev/null || true' EXIT
+          RECORDER_PID=""
+          cleanup() {
+            if [ -n "$RECORDER_PID" ]; then kill "$RECORDER_PID" 2>/dev/null || true; fi
+            if [ -n "$APP_PID" ]; then kill "$APP_PID" 2>/dev/null || true; fi
+            kill "$XVFB_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
           sleep 2
 
-          ./target/release/cloud-desktop > "$RUNNER_TEMP/cloud-desktop.log" 2>&1 &
+          ./target/demo/cloud-desktop > "$RUNNER_TEMP/cloud-desktop.log" 2>&1 &
           APP_PID=$!
           WINDOW=""
           for attempt in $(seq 1 60); do
-            WINDOW="$(xdotool search --onlyvisible --name 'Cloud' 2>/dev/null | head -n 1 || true)"
+            WINDOW="$(xdotool search --onlyvisible --name '^Cloud$' 2>/dev/null | head -n 1 || true)"
             if [ -n "$WINDOW" ]; then break; fi
             sleep 1
           done
@@ -73,52 +82,83 @@ jobs:
             exit 1
           fi
 
+          # The still image is the only 4K capture. A single PNG frame is lossless.
           xdotool windowmove "$WINDOW" 0 0
           xdotool windowsize --sync "$WINDOW" 3840 2160
-          sleep 8
-          mkdir -p artifacts
-          ffmpeg -y -f x11grab -video_size 3840x2160 -framerate 1 -i :99.0+0,0 -frames:v 1 artifacts/cloud-desktop-landscape-4k.png
+          sleep 5
+          timeout 30s ffmpeg -y -f x11grab -framerate 1 -video_size 3840x2160 \
+            -i :99.0+0,0 -frames:v 1 -update 1 \
+            artifacts/cloud-desktop-4k.png
 
-          # Capture directly to compact, landscape GIFs. The 4K still image above stays lossless.
-          ffmpeg -y -f x11grab -video_size 3840x2160 -framerate 12 -i :99.0+0,0 -t 10 \
-            -filter_complex "[0:v]fps=12,scale=1440:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a" \
-            -loop 0 artifacts/cloud-library-tour.gif &
-          RECORDER=$!
+          # Motion capture uses a 1600x900 window to keep raw X11 bandwidth bounded.
+          xdotool windowsize --sync "$WINDOW" 1600 900
+          sleep 2
+          timeout 90s ffmpeg -y -f x11grab -framerate 12 -video_size 1600x900 \
+            -i :99.0+0,0 -t 12 -an -c:v libx264 -preset ultrafast -crf 25 \
+            -pix_fmt yuv420p -movflags +faststart \
+            artifacts/cloud-desktop-walkthrough.mp4 &
+          RECORDER_PID=$!
           sleep 1
-          xdotool mousemove 105 170 click 1
-          sleep 2
-          xdotool mousemove 105 305 click 1
-          sleep 2
-          xdotool mousemove 105 350 click 1
-          sleep 2
-          xdotool mousemove 105 395 click 1
-          wait "$RECORDER"
 
-          # A second GIF demonstrates the local collections and the duplicate workflow.
-          ffmpeg -y -f x11grab -video_size 3840x2160 -framerate 12 -i :99.0+0,0 -t 10 \
-            -filter_complex "[0:v]fps=12,scale=1440:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a" \
-            -loop 0 artifacts/cloud-collections-tour.gif &
-          RECORDER=$!
+          # Walk through the real library and collection views.
+          xdotool mousemove 105 170 click 1
+          sleep 1
+          xdotool mousemove 105 305 click 1
+          sleep 1
+          xdotool mousemove 105 350 click 1
+          sleep 1
+          xdotool mousemove 105 395 click 1
           sleep 1
           xdotool mousemove 105 440 click 1
-          sleep 3
-          xdotool mousemove 720 260 click 1
-          sleep 2
+          sleep 1
           xdotool mousemove 105 125 click 1
-          wait "$RECORDER"
+          wait "$RECORDER_PID"
+          RECORDER_PID=""
 
-          : > artifacts/gif-metadata.txt
+          # Generate README previews from the already-encoded 1600x900 MP4.
+          timeout 90s ffmpeg -y -ss 0 -i artifacts/cloud-desktop-walkthrough.mp4 -t 6 \
+            -filter_complex "[0:v]fps=6,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" \
+            -loop 0 artifacts/cloud-library-tour.gif
+          timeout 90s ffmpeg -y -ss 6 -i artifacts/cloud-desktop-walkthrough.mp4 -t 6 \
+            -filter_complex "[0:v]fps=6,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" \
+            -loop 0 artifacts/cloud-collections-tour.gif
+
+          # Verify the still is genuinely 4K and contains visible desktop detail.
+          python3 - <<'PY'
+          from PIL import Image, ImageStat
+          from pathlib import Path
+
+          image_path = Path("artifacts/cloud-desktop-4k.png")
+          image = Image.open(image_path).convert("RGB")
+          if image.size != (3840, 2160):
+              raise SystemExit(f"Unexpected 4K screenshot size: {image.size}")
+          if image_path.stat().st_size < 50_000:
+              raise SystemExit("Screenshot is suspiciously small; the desktop may not have rendered.")
+          preview = image.resize((384, 216))
+          colors = preview.getcolors(maxcolors=100_000)
+          if colors is None or len(colors) < 80 or max(ImageStat.Stat(preview).stddev) < 4:
+              raise SystemExit("Screenshot appears blank or lacks visible UI detail.")
+          print(f"Verified screenshot: {image.size}, {image_path.stat().st_size} bytes, {len(colors)} sampled colors")
+          PY
+
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate \
+            -of csv=p=0 artifacts/cloud-desktop-walkthrough.mp4 > artifacts/video-metadata.txt
+          grep -q '1600,900' artifacts/video-metadata.txt
           for gif in artifacts/*.gif; do
-            printf '%s ' "$(basename "$gif")" >> artifacts/gif-metadata.txt
-            ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=p=0 "$gif" >> artifacts/gif-metadata.txt
+            test -s "$gif"
+            ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate \
+              -of csv=p=0 "$gif" >> artifacts/gif-metadata.txt
           done
-      - uses: actions/upload-artifact@v7.0.1
+          test -s artifacts/cloud-library-tour.gif
+          test -s artifacts/cloud-collections-tour.gif
+      - name: Upload verified demo artifacts
+        uses: actions/upload-artifact@v7.0.1
         with:
-          name: cloud-0.4.2-demo-captures
+          name: cloud-0.4.3-demo-captures
           path: artifacts/
           if-no-files-found: error
           retention-days: 30
-      - name: Publish the real screenshot into README on the working branch
+      - name: Publish verified still and GIFs into README on main
         env:
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -126,15 +166,17 @@ jobs:
           GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_REF_NAME" = "main" ]; then
-            echo "Run this capture workflow from the update feature branch, not main."
+          if [ "$GITHUB_REF_NAME" != "main" ]; then
+            echo "The 0.4.3 media publishing workflow must run from main."
             exit 1
           fi
-          mkdir -p assets/screenshots
-          mkdir -p assets/demos
-          cp artifacts/cloud-desktop-landscape-4k.png assets/screenshots/cloud-desktop-0.4.2.png
+
+          mkdir -p assets/screenshots assets/demos
+          cp artifacts/cloud-desktop-4k.png assets/screenshots/cloud-desktop-0.4.3.png
           cp artifacts/cloud-library-tour.gif assets/demos/cloud-library-tour.gif
           cp artifacts/cloud-collections-tour.gif assets/demos/cloud-collections-tour.gif
+          cp artifacts/cloud-desktop-walkthrough.mp4 assets/demos/cloud-desktop-walkthrough.mp4
+
           python3 - <<'PY'
           import os
           from pathlib import Path
@@ -151,19 +193,19 @@ jobs:
           run_url = f'{os.environ["GITHUB_SERVER_URL"]}/{repo}/actions/runs/{os.environ["GITHUB_RUN_ID"]}'
           content = f"""<!-- CLOUD_DEMO_OUTPUTS_START -->
           <div align="center">
-            <img src="assets/screenshots/cloud-desktop-0.4.2.png" width="100%" alt="Cloud 0.4.2 desktop screenshot captured from the running application at 3840 by 2160">
-            <p><strong>Cloud 0.4.2 · Real desktop UI · 4K landscape</strong></p>
+            <img src="assets/screenshots/cloud-desktop-0.4.3.png" width="100%" alt="Cloud 0.4.3 desktop screenshot captured at 3840 by 2160">
+            <p><strong>Cloud 0.4.3 · Real desktop UI · 4K landscape</strong></p>
           </div>
 
           ### Library walkthrough
-          <a href="{run_url}"><img src="assets/demos/cloud-library-tour.gif" width="100%" alt="Animated preview of the Cloud file library walkthrough"></a>
+          <a href="{run_url}"><img src="assets/demos/cloud-library-tour.gif" width="100%" alt="Animated preview of the Cloud library walkthrough"></a>
 
           ### Smart collections and duplicate detection
           <a href="{run_url}"><img src="assets/demos/cloud-collections-tour.gif" width="100%" alt="Animated preview of Cloud smart collections and duplicate detection"></a>
 
-          **GIF walkthrough files:** [Open the Actions run and download the `cloud-0.4.2-demo-captures` artifact]({run_url}) for both GIF walkthroughs and `ffprobe` metadata.
+          **Full recording:** [Download the 1600×900 MP4 and capture metadata from the Actions artifact]({run_url}).
 
-          The GIF captures use a 12 fps target and are checked in `gif-metadata.txt`.
+          The 4K PNG is lossless. GIF previews use a 960 px width and a 6 fps target.
           <!-- CLOUD_DEMO_OUTPUTS_END -->"""
           text = text[:left] + content + text[right + len(end):]
           readme.write_text(text, encoding="utf-8")
@@ -171,8 +213,8 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/screenshots/cloud-desktop-0.4.2.png assets/demos/cloud-library-tour.gif assets/demos/cloud-collections-tour.gif README.md
+          git add assets/screenshots/cloud-desktop-0.4.3.png assets/demos/cloud-library-tour.gif assets/demos/cloud-collections-tour.gif assets/demos/cloud-desktop-walkthrough.mp4 README.md
           if ! git diff --cached --quiet; then
-            git commit -m "docs: publish Cloud 0.4.2 4K demo media"
-            git push origin "HEAD:$GITHUB_REF_NAME"
+            git commit -m "docs: publish Cloud 0.4.3 verified desktop demo"
+            git push origin HEAD:main
           fi

@@ -1,9 +1,7 @@
 use std::{
-    collections::HashMap,
     env,
     io::Cursor,
     path::{Component, Path, PathBuf},
-    sync::{Mutex as StdMutex, OnceLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -18,6 +16,9 @@ use iced::{
     widget::{Space, button, column, container, row, rule, scrollable, text, text_input},
 };
 use rfd::AsyncFileDialog;
+
+mod icons;
+use icons::{card_style, file_icon, color_icon, row_style};
 
 fn main() -> iced::Result {
     iced::application(App::boot, App::update, App::view)
@@ -69,9 +70,11 @@ impl Section {
 }
 
 #[derive(Debug, Clone)]
-enum Message {
+pub(crate) enum Message {
     FilesLoaded(u64, bool, Result<LoadedData, String>),
     SearchDebounced(u64),
+    LoadMore,
+    MoreFilesLoaded(u64, String, Result<CatalogListing, String>),
     InitialScan,
     InitialScanFinished(Result<(cloud_catalog::ScanSummary, CatalogStats), String>),
     SectionChanged(Section),
@@ -131,6 +134,7 @@ struct App {
     initial_scan_pending: bool,
     duplicate_cache: Vec<CatalogEntry>,
     duplicate_cache_truncated: bool,
+    load_more_pending: bool,
 }
 
 impl App {
@@ -175,6 +179,7 @@ impl App {
             initial_scan_pending: false,
             duplicate_cache: Vec::new(),
             duplicate_cache_truncated: false,
+            load_more_pending: false,
         };
         let mut app = app;
         // Reuse the last committed catalog on startup. Full reconciliation is explicit
@@ -187,6 +192,7 @@ impl App {
         if scan && self.scan_in_progress {
             return Task::none();
         }
+        self.load_more_pending = false;
         if scan {
             self.scan_in_progress = true;
         }
@@ -240,6 +246,7 @@ impl App {
                 self.loading = false;
                 match result {
                     Ok(data) => {
+                        self.load_more_pending = false;
                         if self.section == Section::Duplicates {
                             self.duplicate_cache = data.listing.entries.clone();
                             self.duplicate_cache_truncated = data.listing.truncated;
@@ -329,6 +336,7 @@ impl App {
                 }
             }
             Message::SectionChanged(section) => {
+                self.load_more_pending = false;
                 self.load_generation = self.load_generation.wrapping_add(1);
                 self.search_revision = self.search_revision.wrapping_add(1);
                 self.section = section;
@@ -357,6 +365,7 @@ impl App {
             }
             Message::SearchChanged(search) => {
                 self.search = search;
+                self.load_more_pending = false;
                 self.load_generation = self.load_generation.wrapping_add(1);
                 self.search_revision = self.search_revision.wrapping_add(1);
                 self.selected = None;
@@ -370,6 +379,68 @@ impl App {
                     },
                     Message::SearchDebounced,
                 )
+            }
+            Message::LoadMore => {
+                if self.loading
+                    || self.load_more_pending
+                    || !self.listing.truncated
+                    || matches!(self.section, Section::Trash | Section::Duplicates)
+                {
+                    return Task::none();
+                }
+                let Some(catalog) = self.catalog.clone() else {
+                    self.status = String::from("The local metadata catalog is unavailable.");
+                    return Task::none();
+                };
+                let Some(after) = self.listing.entries.last().cloned() else {
+                    return Task::none();
+                };
+                let cursor_path = after.relative_path.clone();
+                let generation = self.load_generation;
+                let parent = if self.section == Section::AllFiles && self.search.trim().is_empty() {
+                    Some(normalize_path(&self.current_dir))
+                } else {
+                    None
+                };
+                let search = self.search.clone();
+                let view = self.section.catalog_view();
+                self.load_more_pending = true;
+                Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            catalog
+                                .list_after(parent.as_deref(), &search, view, Some(&after))
+                                .map_err(|error| error.to_string())
+                        })
+                        .await
+                        .map_err(|error| error.to_string())?
+                    },
+                    move |result| Message::MoreFilesLoaded(generation, cursor_path, result),
+                )
+            }
+            Message::MoreFilesLoaded(generation, cursor_path, result) => {
+                let current_cursor = self
+                    .listing
+                    .entries
+                    .last()
+                    .map(|entry| entry.relative_path.as_str());
+                if generation != self.load_generation || current_cursor != Some(cursor_path.as_str()) {
+                    self.load_more_pending = false;
+                    return Task::none();
+                }
+                self.load_more_pending = false;
+                match result {
+                    Ok(page) => {
+                        self.listing.entries.extend(page.entries);
+                        self.listing.truncated = page.truncated;
+                        self.status = format!(
+                            "{} items loaded from the local catalog.",
+                            self.listing.entries.len()
+                        );
+                    }
+                    Err(error) => self.status = format!("Could not load the next page: {error}"),
+                }
+                Task::none()
             }
             Message::SearchDebounced(revision) => {
                 if revision != self.search_revision {
@@ -814,7 +885,7 @@ impl App {
     fn sidebar(&self) -> Element<'_, Message> {
         let nav_button =
             |label: &'static str, icon_name: &'static str, section: Section, active: bool| {
-                let icon = phosphor_icon(icon_name, 21.0);
+                let icon = color_icon(icon_name, 21.0);
 
                 button(
                     row![
@@ -955,7 +1026,7 @@ impl App {
                 text("Local-first · Sync not connected")
                     .size(10)
                     .color(Color::from_rgb8(151, 160, 175)),
-                text("Cloud Desktop · 0.4.2")
+                text("Cloud Desktop · 0.4.3")
                     .size(10)
                     .color(Color::from_rgb8(151, 160, 175)),
             ]
@@ -992,7 +1063,7 @@ impl App {
             Section::Images => String::from("A smart collection of image files"),
             Section::Documents => String::from("A smart collection of documents and notes"),
             Section::Media => String::from("A smart collection of video and audio files"),
-            Section::Duplicates => String::from("Exact-content matches found by file hashing"),
+            Section::Duplicates => String::from("Exact-content matches from a cached, verified hash scan"),
             Section::Trash => String::from("Restore items or remove them permanently"),
         };
 
@@ -1028,7 +1099,7 @@ impl App {
             .spacing(5),
             Space::new().width(Length::Fill),
             row![
-                phosphor_icon("search", 16.0),
+                color_icon("search", 16.0),
                 text_input("Search files and folders", &self.search)
                     .on_input(Message::SearchChanged)
                     .width(Length::Fixed(230.0)),
@@ -1036,7 +1107,7 @@ impl App {
             .spacing(8)
             .align_y(Alignment::Center),
             button(
-                row![phosphor_icon(add_icon, 17.0), text(add_label).size(12)]
+                row![color_icon(add_icon, 17.0), text(add_label).size(12)]
                     .spacing(7)
                     .align_y(Alignment::Center),
             )
@@ -1074,7 +1145,7 @@ impl App {
         let folder_tools: Element<'_, Message> = if self.section != Section::AllFiles {
             row![
                 text(match self.section {
-                    Section::Duplicates => "Matching content is grouped by exact BLAKE3 digest.",
+                    Section::Duplicates => "Same-size candidates are checked with BLAKE3; verified digests are cached locally.",
                     Section::Images | Section::Documents | Section::Media => {
                         "Smart collections update from the local file catalog."
                     }
@@ -1085,7 +1156,7 @@ impl App {
                 .color(Color::from_rgb8(132, 145, 163)),
                 Space::new().width(Length::Fill),
                 button(
-                    row![phosphor_icon("refresh", 15.0), text("Refresh").size(11)]
+                    row![color_icon("refresh", 15.0), text("Refresh").size(11)]
                         .spacing(5)
                         .align_y(Alignment::Center),
                 )
@@ -1107,7 +1178,7 @@ impl App {
                     .on_input(Message::NewFolderNameChanged)
                     .width(Length::Fixed(165.0)),
                 button(
-                    row![phosphor_icon("folder", 15.0), text("Folder").size(11)]
+                    row![color_icon("folder", 15.0), text("Folder").size(11)]
                         .spacing(6)
                         .align_y(Alignment::Center),
                 )
@@ -1115,7 +1186,7 @@ impl App {
                 .padding([8, 12])
                 .on_press(Message::CreateFolder),
                 button(
-                    row![phosphor_icon("refresh", 15.0), text("Refresh").size(11)]
+                    row![color_icon("refresh", 15.0), text("Refresh").size(11)]
                         .spacing(5)
                         .align_y(Alignment::Center),
                 )
@@ -1198,11 +1269,37 @@ impl App {
             container(file_rows)
                 .width(Length::Fill)
                 .padding(9),
-            if self.listing.truncated {
-                text(format!("Showing the first {MAX_LIST_ENTRIES} items. Refine your search to narrow the list."))
-                    .size(10)
+            if self.listing.truncated
+                && !self.loading
+                && !matches!(self.section, Section::Trash | Section::Duplicates)
+            {
+                button(
+                    row![
+                        color_icon("refresh", 15.0),
+                        text(if self.load_more_pending {
+                            "Loading more…".to_owned()
+                        } else {
+                            format!("Load {MAX_LIST_ENTRIES} more")
+                        })
+                        .size(11),
+                    ]
+                    .spacing(7)
+                    .align_y(Alignment::Center),
+                )
+                .style(button::secondary)
+                .padding([8, 13])
+                .on_press_maybe(
+                    (!self.load_more_pending).then_some(Message::LoadMore),
+                )
+                .into()
+            } else if self.listing.truncated {
+                text(format!(
+                    "Showing the first {MAX_LIST_ENTRIES} items. Refine your search to narrow the list."
+                ))
+                .size(10)
+                .into()
             } else {
-                text("").size(1)
+                text("").size(1).into()
             },
         ]
         .spacing(8);
@@ -1763,7 +1860,7 @@ fn load_catalog_sync(
         None
     };
     let listing = catalog
-        .list(parent.as_deref(), search, section.catalog_view())
+        .list_after(parent.as_deref(), search, section.catalog_view(), None)
         .map_err(|error| error.to_string())?;
     let stats = catalog.stats().map_err(|error| error.to_string())?;
 
@@ -1780,6 +1877,8 @@ async fn import_files(
     sources: Vec<PathBuf>,
     catalog: Option<Catalog>,
 ) -> Result<(usize, Vec<String>), String> {
+    const IMPORT_CONCURRENCY: usize = 4;
+
     let index_root = root.clone();
     let vault = LocalVault::open(root)
         .await
@@ -1787,20 +1886,41 @@ async fn import_files(
     let mut imported = 0usize;
     let mut skipped = Vec::new();
     let mut imported_paths = Vec::new();
+    let mut sources = sources.into_iter();
 
-    for source in sources {
-        let Some(name) = source.file_name() else {
-            skipped.push(source.display().to_string());
-            continue;
-        };
-        let destination = directory.join(name);
-        let relative_path = normalize_path(&destination);
-        match vault.import_file(&source, destination).await {
-            Ok(()) => {
-                imported += 1;
-                imported_paths.push(relative_path);
+    loop {
+        let batch: Vec<PathBuf> = sources.by_ref().take(IMPORT_CONCURRENCY).collect();
+        if batch.is_empty() {
+            break;
+        }
+
+        let mut tasks = tokio::task::JoinSet::new();
+        for source in batch {
+            let vault = vault.clone();
+            let directory = directory.clone();
+            tasks.spawn(async move {
+                let Some(name) = source.file_name() else {
+                    return Err(source.display().to_string());
+                };
+                let destination = directory.join(name);
+                let relative_path = normalize_path(&destination);
+                vault
+                    .import_file(&source, destination)
+                    .await
+                    .map_err(|error| format!("{} ({error})", name.to_string_lossy()))?;
+                Ok::<_, String>(relative_path)
+            });
+        }
+
+        while let Some(result) = tasks.join_next().await {
+            match result {
+                Ok(Ok(relative_path)) => {
+                    imported += 1;
+                    imported_paths.push(relative_path);
+                }
+                Ok(Err(error)) => skipped.push(error),
+                Err(error) => skipped.push(format!("Import worker failed: {error}")),
             }
-            Err(error) => skipped.push(format!("{} ({error})", name.to_string_lossy())),
         }
     }
 
@@ -2178,195 +2298,6 @@ fn valid_item_name(name: &str) -> bool {
         && !name.contains('/')
         && !name.contains('\\')
         && !name.contains('\0')
-}
-
-fn cached_svg_handle(key: &str, create: impl FnOnce() -> Vec<u8>) -> iced::widget::svg::Handle {
-    static CACHE: OnceLock<StdMutex<HashMap<String, iced::widget::svg::Handle>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| StdMutex::new(HashMap::new()));
-    let mut cache = cache
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(handle) = cache.get(key) {
-        return handle.clone();
-    }
-    let handle = iced::widget::svg::Handle::from_memory(create());
-    cache.insert(key.to_owned(), handle.clone());
-    handle
-}
-
-fn phosphor_icon(kind: &str, size: f32) -> Element<'static, Message> {
-    let (bytes, tint): (&[u8], [u8; 3]) = match kind {
-        "all" => (
-            include_bytes!("../../../assets/phosphor-duotone/squares-four-duotone.svg"),
-            [37, 99, 235],
-        ),
-        "recent" => (
-            include_bytes!("../../../assets/phosphor-duotone/clock-counter-clockwise-duotone.svg"),
-            [100, 116, 139],
-        ),
-        "favorite" | "star" => (
-            include_bytes!("../../../assets/phosphor-duotone/star-duotone.svg"),
-            [217, 119, 6],
-        ),
-        "images" => (
-            include_bytes!("../../../assets/phosphor-duotone/image-duotone.svg"),
-            [5, 150, 105],
-        ),
-        "documents" => (
-            include_bytes!("../../../assets/phosphor-duotone/file-text-duotone.svg"),
-            [14, 165, 233],
-        ),
-        "media" => (
-            include_bytes!("../../../assets/phosphor-duotone/video-camera-duotone.svg"),
-            [139, 92, 246],
-        ),
-        "duplicates" => (
-            include_bytes!("../../../assets/phosphor-duotone/copy-duotone.svg"),
-            [100, 116, 139],
-        ),
-        "trash" => (
-            include_bytes!("../../../assets/phosphor-duotone/trash-duotone.svg"),
-            [225, 29, 72],
-        ),
-        "folder" => (
-            include_bytes!("../../../assets/phosphor-duotone/folder-duotone.svg"),
-            [59, 130, 246],
-        ),
-        "search" => (
-            include_bytes!("../../../assets/phosphor-duotone/magnifying-glass-duotone.svg"),
-            [100, 116, 139],
-        ),
-        "refresh" => (
-            include_bytes!("../../../assets/phosphor-duotone/arrows-clockwise-duotone.svg"),
-            [100, 116, 139],
-        ),
-        "upload" => (
-            include_bytes!("../../../assets/phosphor-duotone/cloud-arrow-up-duotone.svg"),
-            [37, 99, 235],
-        ),
-        _ => (
-            include_bytes!("../../../assets/phosphor-duotone/folder-duotone.svg"),
-            [59, 130, 246],
-        ),
-    };
-
-    let handle = cached_svg_handle(&format!("phosphor:{kind}:{size}"), || {
-        let hex = format!("#{:02X}{:02X}{:02X}", tint[0], tint[1], tint[2]);
-        let mut svg = String::from_utf8_lossy(bytes).into_owned();
-        svg = svg.replace("fill=\"currentColor\"", &format!("fill=\"{hex}\""));
-        svg.into_bytes()
-    });
-
-    iced::widget::svg(handle)
-        .width(Length::Fixed(size))
-        .height(Length::Fixed(size))
-        .into()
-}
-
-fn file_icon(entry: &CatalogEntry, size: f32) -> Element<'static, Message> {
-    let extension = Path::new(&entry.name)
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-
-    let (start, end, label, artwork) = if entry.is_directory {
-        (
-            "#83D4FF",
-            "#367FE8",
-            "FOLDER",
-            r##"<path d="M11 23h9l5 5h16c2 0 4 2 4 4v15c0 2-2 4-4 4H12c-2 0-4-2-4-4V27c0-2 1-4 3-4Z" fill="#FFFFFF" opacity=".98"/><path d="M8 32h38l-4 17H12c-2 0-4-2-4-4V32Z" fill="#DCEEFF"/><path d="M15 37h23" stroke="#76BFFF" stroke-width="2.5" stroke-linecap="round"/>"##,
-        )
-    } else {
-        match extension.as_str() {
-            "pdf" => (
-                "#FDA4AF",
-                "#E11D48",
-                "PDF",
-                r##"<path d="M20 13h17l9 9v29H20V13Z" fill="#FFFFFF"/><path d="M37 13v10h9" fill="#DCEEFF"/><path d="M25 32h16M25 38h13M25 44h10" stroke="#E11D48" stroke-width="2.6" stroke-linecap="round"/>"##,
-            ),
-            "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "bmp" | "heic" => (
-                "#A7F3D0",
-                "#059669",
-                "IMAGE",
-                r##"<rect x="16" y="15" width="32" height="32" rx="6" fill="#FFFFFF"/><circle cx="39" cy="24" r="4" fill="#34D399"/><path d="m19 42 10-11 7 7 5-5 6 9H19Z" fill="#86EFAC"/>"##,
-            ),
-            "mp4" | "mov" | "mkv" | "webm" | "avi" => (
-                "#C4B5FD",
-                "#7C3AED",
-                "VIDEO",
-                r##"<rect x="15" y="17" width="34" height="29" rx="6" fill="#FFFFFF"/><path d="m28 23 14 8.5L28 40V23Z" fill="#7C3AED"/><path d="M18 20h5M18 42h5M42 20h4M42 42h4" stroke="#DDD6FE" stroke-width="2" stroke-linecap="round"/>"##,
-            ),
-            "mp3" | "wav" | "flac" | "aac" | "ogg" | "m4a" => (
-                "#FDBA74",
-                "#EA580C",
-                "AUDIO",
-                r##"<path d="M31 17v22.5a6.5 6.5 0 1 1-4-6V23l19-4v17.5a6.5 6.5 0 1 1-4-6V17l-11 2Z" fill="#FFFFFF"/><path d="M34 24v4M38 22v7M42 21v8" stroke="#EA580C" stroke-width="2" stroke-linecap="round"/>"##,
-            ),
-            "zip" | "7z" | "rar" | "tar" | "gz" => (
-                "#FDE68A",
-                "#D97706",
-                "ARCHIVE",
-                r##"<path d="M22 14h20v36H22z" fill="#FFFFFF"/><path d="M30 14v5h4v5h-4v5h4v5h-4v5h4v5h-4v6" stroke="#D97706" stroke-width="3" stroke-linejoin="round"/><path d="M25 19h3M39 19h2" stroke="#A1CFFF" stroke-width="2" stroke-linecap="round"/>"##,
-            ),
-            "rs" | "py" | "js" | "ts" | "go" | "toml" | "json" | "html" | "css" | "yaml"
-            | "yml" => (
-                "#C7D2FE",
-                "#4F46E5",
-                "CODE",
-                r##"<path d="m28 22-10 10 10 10M38 22l10 10-10 10M35 18l-6 28" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>"##,
-            ),
-            "csv" | "xls" | "xlsx" | "ods" => (
-                "#86EFAC",
-                "#16A34A",
-                "SHEET",
-                r##"<rect x="17" y="15" width="31" height="34" rx="4" fill="#FFFFFF"/><path d="M17 26h31M17 37h31M28 26v23M38 26v23" stroke="#16A34A" stroke-width="2"/>"##,
-            ),
-            "md" | "txt" | "doc" | "docx" | "rtf" | "odt" => (
-                "#BAE6FD",
-                "#0284C7",
-                "DOC",
-                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF"/><path d="M38 13v10h9" fill="#DCEEFF"/><path d="M26 31h15M26 37h15M26 43h11" stroke="#0284C7" stroke-width="2.5" stroke-linecap="round"/>"##,
-            ),
-            _ => (
-                "#CBD5E1",
-                "#64748B",
-                "FILE",
-                r##"<path d="M21 13h17l9 9v27H21V13Z" fill="#FFFFFF"/><path d="M38 13v10h9" fill="#E4F0FC"/><path d="M26 33h14M26 39h10" stroke="#64748B" stroke-width="2.5" stroke-linecap="round"/>"##,
-            ),
-        }
-    };
-
-    let cache_key = format!("file:{label}:{start}:{end}");
-    let handle = cached_svg_handle(&cache_key, || {
-        format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{start}"/><stop offset="1" stop-color="{end}"/></linearGradient><linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".3"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs><rect x="1" y="1" width="62" height="62" rx="17" fill="url(#g)"/><path d="M18 2h28c9 0 16 7 16 16v3H2v-3C2 9 9 2 18 2Z" fill="url(#gloss)"/>{artwork}<text x="32" y="58" text-anchor="middle" font-family="Inter,Segoe UI,sans-serif" font-size="5.8" font-weight="700" letter-spacing=".5" fill="#FFFFFF" opacity=".9">{label}</text></svg>"##
-        )
-        .into_bytes()
-    });
-
-    iced::widget::svg(handle)
-        .width(Length::Fixed(size))
-        .height(Length::Fixed(size))
-        .into()
-}
-
-fn card_style(_: &Theme) -> container::Style {
-    container::Style::default().background(Color::WHITE).border(
-        Border::default()
-            .color(Color::from_rgb8(231, 237, 245))
-            .width(1.0)
-            .rounded(16.0),
-    )
-}
-
-fn row_style(_: &Theme) -> container::Style {
-    container::Style::default().background(Color::WHITE).border(
-        Border::default()
-            .color(Color::from_rgb8(239, 243, 248))
-            .width(0.7)
-            .rounded(11.0),
-    )
 }
 
 fn file_type_label(name: &str) -> &'static str {

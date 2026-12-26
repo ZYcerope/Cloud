@@ -13,7 +13,7 @@ No comparative speed claim is made until equivalent workloads are measured on eq
 | Tokio asynchronous file operations | Keeps disk work away from immediate UI updates | Async task overhead must be bounded |
 | SQLite WAL | Allows readers while writes are appended to the WAL | Requires checkpoint policy and disk-space monitoring |
 | Indexed parent/name lookup | Fast folder views and name search without reading file bodies | Full-text and locale-aware search may need a dedicated index later |
-| 500-entry catalog snapshots | Bounds metadata allocations and UI layout work | Huge folders need paging/virtualization |
+| 250-entry keyset pages | Bounds metadata allocations and visible UI work | Virtualized row reuse remains a future improvement |
 | Blocking worker for scans/SQLite | Avoids blocking the Iced update loop | Worker scheduling and cancellation must be measured |
 | 1 MiB checksum buffer | Keeps whole-file hashing memory constant | May not be optimal for every storage device |
 | 8 MiB initial transfer chunk | Tuning baseline for future remote transfers | Needs measurement across networks |
@@ -28,7 +28,7 @@ The catalog stores names, paths, timestamps, sizes, flags and stable IDs only. I
 
 Startup opens the last committed snapshot, then schedules a delayed reconciliation on a blocking worker after the first view has rendered. Explicit Refresh can request another reconciliation. Filesystem watcher-based reconciliation is not included yet; changes made outside the application are picked up by the startup scan or a manual refresh. Search input is debounced and older asynchronous results are discarded when a newer view request supersedes them.
 
-Smart collections are SQL-filtered views over indexed file names and do not read file bodies. Duplicate detection is on-demand: it groups by file size first, then streams same-size candidates through BLAKE3 with a 1 MiB buffer. It does not retain a persistent hash index, so the first scan over large candidate sets can be CPU- and I/O-intensive. Opening the Duplicates section does not start hashing. A user-triggered scan runs in a blocking worker, and the last result is filtered locally while searching. Text preview reads at most 8 KiB for the detail panel, while the storage layer enforces a 32 KiB hard cap. Raster thumbnails support JPEG, PNG, WebP, GIF and BMP, reject source files above 32 MiB or 20 megapixels, cap the decoder allocation budget and keep at most 256 cached thumbnails, each no larger than 512 KiB. Local version snapshots are explicit copies and consume disk space; per-file retention is capped at 25 snapshots in this milestone.
+Smart collections are SQL-filtered views over indexed file names and do not read file bodies. Duplicate detection is on-demand: it groups by file size, fetches candidates in batches of 96 and streams uncached bytes through one reusable 1 MiB buffer. Verified BLAKE3 digests are stored in a local hash-cache table keyed by relative path, byte size and nanosecond modification time. SQLite triggers invalidate rows when an indexed path or file metadata changes, and deletion removes the associated digest. Every duplicate run marks only files whose current size and modification time were checked; final groups are selected from that run's scan generation so stale cache rows do not leak into results. Opening the Duplicates section does not start hashing. A user-triggered scan runs in a blocking worker, and the last result is filtered locally while searching. Catalog pages contain at most 250 rows and subsequent pages are fetched only when explicitly requested. Text preview reads at most 8 KiB for the detail panel, while the storage layer enforces a 32 KiB hard cap. Raster thumbnails support JPEG, PNG, WebP, GIF and BMP, reject source files above 32 MiB or 20 megapixels, cap the decoder allocation budget and keep at most 256 cached thumbnails, each no larger than 512 KiB. Local version snapshots are explicit copies and consume disk space; per-file retention is capped at 25 snapshots in this milestone.
 
 ## Benchmark protocol
 
@@ -59,7 +59,7 @@ The transfer engine should use a bounded number of chunk buffers. A useful upper
 
 For example, four 8 MiB chunks reserve roughly 32 MiB before the rest of the process. Concurrency must be configured, not inferred from file count.
 
-The catalog caps result snapshots at 500 rows and configures a modest SQLite page cache. The vault file contents are not loaded to paint a list row. A cap is a safety bound, not a substitute for virtualized rendering when very large folders become a supported workload.
+The catalog caps each keyset page at 250 rows and configures a modest SQLite page cache. Duplicate hashing retains one 1 MiB I/O buffer and at most 96 candidate metadata records at a time; verified digest strings are persisted in SQLite instead of rebuilding a whole-vault in-memory map. The vault file contents are not loaded to paint a list row. A cap is a safety bound, not a substitute for virtualized rendering when very large folders become a supported workload.
 
 ## Tooling
 

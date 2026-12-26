@@ -2,7 +2,7 @@
 
 ## Status
 
-Cloud 0.4.1 is a local-drive engineering milestone, not a hosted multi-user service. The desktop stores file contents, trash and version snapshots in a per-user local vault and file metadata in a per-user SQLite database. The standalone HTTP service exposes health/status diagnostics only.
+Cloud 0.4.3 is a local-drive engineering milestone, not a hosted multi-user service. The desktop stores file contents, trash and version snapshots in a per-user local vault and file metadata in a per-user SQLite database. The standalone HTTP service exposes health/status diagnostics only.
 
 Do not bind the diagnostics service to a public interface or expose it directly to the internet. No account authentication, remote object upload, sharing permissions or production authorization layer exists.
 
@@ -19,7 +19,8 @@ Do not bind the diagnostics service to a public interface or expose it directly 
 - Permanent deletion from the trash is non-recursive; non-empty folders are preserved.
 - The local trash and local version snapshots are on the same device and are not backups.
 - Text preview reads a bounded prefix only; HTML and scripts are shown as text and are never executed.
-- Duplicate detection uses file size as a prefilter and streams candidate content through BLAKE3 using a fixed 1 MiB buffer.
+- Duplicate detection uses file size as a prefilter, validates file metadata before and after reads, and streams candidate content through BLAKE3 using a fixed 1 MiB buffer.
+- Cached content digests stay in the local SQLite database and are reused only when relative path, byte size and nanosecond modification time match. The digest cache is metadata, not encryption or authentication.
 - Catalog reconciliation commits complete generations transactionally. A failed scan does not delete the last known-good metadata snapshot.
 - Database statements are parameterized; user search strings are not concatenated into SQL syntax.
 - The sync command queue is bounded.

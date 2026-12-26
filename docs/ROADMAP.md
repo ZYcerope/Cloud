@@ -64,6 +64,20 @@ Milestones are targets, not promises. A feature is complete only when its implem
 - [ ] Replace temporary bundled icon artwork with approved Color-style SVG assets after a valid SVG license/source is supplied
 - [ ] Record benchmark baselines for startup time, scan time, search p95, import throughput and peak RSS
 
+## 0.4.3 — scalable local library and color-icon architecture
+
+- [x] Migrate the local catalog to schema v3 without discarding existing metadata
+- [x] Cache verified BLAKE3 digests by relative path, byte size and nanosecond modification time
+- [x] Invalidate hash cache rows when file paths or indexed file metadata change
+- [x] Process duplicate candidates in fixed-size batches with a reusable bounded buffer
+- [x] Add keyset-based 250-entry pagination and explicit Load more actions
+- [x] Split icon rendering and SVG handle caching into a dedicated UI module
+- [x] Add twelve original multicolor SVG navigation/action assets
+- [ ] Publish a verified 4K landscape screenshot and short GIF walkthroughs
+- [ ] Publish named-hardware benchmark results for scan duration, duplicate cold/warm passes, search p95 and peak RSS
+- [ ] Complete keyboard navigation, focus-visible and screen-reader review
+- [ ] Replace original icons with the exact Icons8 Color pack only after asset-level redistribution permission and the source files are supplied
+
 ## 0.5 — fast media library and resilient local changes
 
 - [ ] Video thumbnail generation with a bounded disk cache
@@ -71,10 +85,10 @@ Milestones are targets, not promises. A feature is complete only when its implem
 - [ ] Debounced reconciliation with periodic missed-event recovery
 - [ ] Durable local mutation journal and crash-recovery tests
 - [ ] Automatic snapshot-on-change policy with retention and disk quota controls
-- [ ] Virtualized large-directory rendering and cursor-based catalog pagination
+- [ ] Virtualized large-directory row rendering and stable selection during incremental loads
 - [ ] PDF/image/video preview adapters that never execute untrusted content
 - [ ] Keyboard navigation, screen-reader labels and localization pass
-- [ ] Persistent hash cache invalidated by file identity/size/mtime changes
+
 
 ## 0.6 — private multi-device sync foundation
 

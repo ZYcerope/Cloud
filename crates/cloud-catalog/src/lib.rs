@@ -5,7 +5,6 @@
 //! an interrupted filesystem walk cannot erase the last complete snapshot.
 
 use std::{
-    collections::{BTreeMap, HashMap},
     fs,
     io::{BufReader, Read},
     path::{Component, Path, PathBuf},
@@ -17,8 +16,8 @@ use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use thiserror::Error;
 use uuid::Uuid;
 
-pub const MAX_LIST_ENTRIES: usize = 500;
-const SCHEMA_VERSION: i64 = 2;
+pub const MAX_LIST_ENTRIES: usize = 250;
+const SCHEMA_VERSION: i64 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CatalogView {
@@ -81,6 +80,13 @@ pub enum CatalogError {
 pub struct Catalog {
     connection: Arc<Mutex<Connection>>,
     database_path: PathBuf,
+}
+
+struct HashCacheRecord {
+    relative_path: String,
+    size_bytes: u64,
+    modified_unix_ns: i64,
+    content_hash: String,
 }
 
 impl Catalog {
@@ -162,6 +168,33 @@ impl Catalog {
                         - CASE WHEN OLD.is_directory = 0 THEN OLD.size_bytes ELSE 0 END
                         + CASE WHEN NEW.is_directory = 0 THEN NEW.size_bytes ELSE 0 END
                 WHERE id = 1;
+            END;
+
+            CREATE TABLE IF NOT EXISTS file_hash_cache (
+                relative_path TEXT NOT NULL PRIMARY KEY,
+                size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+                modified_unix_ns INTEGER NOT NULL,
+                content_hash TEXT NOT NULL,
+                scan_generation TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_hash_cache_scan_digest
+                ON file_hash_cache(scan_generation, content_hash);
+
+            CREATE TRIGGER IF NOT EXISTS files_hash_invalidate_update
+            AFTER UPDATE OF relative_path, size_bytes, modified_unix_ms ON files
+            WHEN OLD.relative_path != NEW.relative_path
+              OR OLD.size_bytes != NEW.size_bytes
+              OR OLD.modified_unix_ms != NEW.modified_unix_ms
+            BEGIN
+                DELETE FROM file_hash_cache
+                WHERE relative_path = OLD.relative_path
+                   OR relative_path = NEW.relative_path;
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS files_hash_invalidate_delete
+            AFTER DELETE ON files
+            BEGIN
+                DELETE FROM file_hash_cache WHERE relative_path = OLD.relative_path;
             END;",
         )?;
         let stats_created = connection.execute(
@@ -299,28 +332,71 @@ impl Catalog {
         query: &str,
         view: CatalogView,
     ) -> Result<CatalogListing, CatalogError> {
+        self.list_after(parent_path, query, view, None)
+    }
+
+    /// Reads the next bounded page using the last row as a keyset cursor.
+    /// Stable ordering prevents high-offset scans and avoids page drift when
+    /// files are added or removed while the user browses.
+    pub fn list_after(
+        &self,
+        parent_path: Option<&str>,
+        query: &str,
+        view: CatalogView,
+        after: Option<&CatalogEntry>,
+    ) -> Result<CatalogListing, CatalogError> {
         let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
-        let (ordering, type_filter) = match view {
+        let (ordering, type_filter, cursor_filter) = match view {
             CatalogView::All => (
-                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE",
+                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE, relative_path COLLATE BINARY",
                 "",
+                "AND (?3 IS NULL OR is_directory < ?5
+                     OR (is_directory = ?5 AND (
+                         name COLLATE NOCASE > ?4 COLLATE NOCASE
+                         OR (name COLLATE NOCASE = ?4 COLLATE NOCASE
+                             AND relative_path COLLATE BINARY > ?3 COLLATE BINARY)
+                     )))",
             ),
-            CatalogView::Recent => ("last_activity_unix_ms DESC, name COLLATE NOCASE", ""),
-            CatalogView::Favorites => (
-                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE",
+            CatalogView::Recent => (
+                "last_activity_unix_ms DESC, name COLLATE NOCASE, relative_path COLLATE BINARY",
                 "",
+                "AND (?3 IS NULL OR last_activity_unix_ms < ?6
+                     OR (last_activity_unix_ms = ?6 AND (
+                         name COLLATE NOCASE > ?4 COLLATE NOCASE
+                         OR (name COLLATE NOCASE = ?4 COLLATE NOCASE
+                             AND relative_path COLLATE BINARY > ?3 COLLATE BINARY)
+                     )))",
+            ),
+            CatalogView::Favorites => (
+                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE, relative_path COLLATE BINARY",
+                "",
+                "AND (?3 IS NULL OR is_directory < ?5
+                     OR (is_directory = ?5 AND (
+                         name COLLATE NOCASE > ?4 COLLATE NOCASE
+                         OR (name COLLATE NOCASE = ?4 COLLATE NOCASE
+                             AND relative_path COLLATE BINARY > ?3 COLLATE BINARY)
+                     )))",
             ),
             CatalogView::Images => (
-                "name COLLATE NOCASE",
+                "name COLLATE NOCASE, relative_path COLLATE BINARY",
                 "AND is_directory = 0 AND (lower(name) LIKE '%.png' OR lower(name) LIKE '%.jpg' OR lower(name) LIKE '%.jpeg' OR lower(name) LIKE '%.webp' OR lower(name) LIKE '%.gif' OR lower(name) LIKE '%.bmp' OR lower(name) LIKE '%.tif' OR lower(name) LIKE '%.tiff' OR lower(name) LIKE '%.heic' OR lower(name) LIKE '%.svg')",
+                "AND (?3 IS NULL OR name COLLATE NOCASE > ?4 COLLATE NOCASE
+                     OR (name COLLATE NOCASE = ?4 COLLATE NOCASE
+                         AND relative_path COLLATE BINARY > ?3 COLLATE BINARY))",
             ),
             CatalogView::Documents => (
-                "name COLLATE NOCASE",
+                "name COLLATE NOCASE, relative_path COLLATE BINARY",
                 "AND is_directory = 0 AND (lower(name) LIKE '%.pdf' OR lower(name) LIKE '%.doc' OR lower(name) LIKE '%.docx' OR lower(name) LIKE '%.odt' OR lower(name) LIKE '%.rtf' OR lower(name) LIKE '%.txt' OR lower(name) LIKE '%.md' OR lower(name) LIKE '%.pages' OR lower(name) LIKE '%.csv' OR lower(name) LIKE '%.xls' OR lower(name) LIKE '%.xlsx')",
+                "AND (?3 IS NULL OR name COLLATE NOCASE > ?4 COLLATE NOCASE
+                     OR (name COLLATE NOCASE = ?4 COLLATE NOCASE
+                         AND relative_path COLLATE BINARY > ?3 COLLATE BINARY))",
             ),
             CatalogView::Media => (
-                "name COLLATE NOCASE",
+                "name COLLATE NOCASE, relative_path COLLATE BINARY",
                 "AND is_directory = 0 AND (lower(name) LIKE '%.mp4' OR lower(name) LIKE '%.mov' OR lower(name) LIKE '%.mkv' OR lower(name) LIKE '%.webm' OR lower(name) LIKE '%.avi' OR lower(name) LIKE '%.mp3' OR lower(name) LIKE '%.wav' OR lower(name) LIKE '%.flac' OR lower(name) LIKE '%.aac' OR lower(name) LIKE '%.ogg' OR lower(name) LIKE '%.m4a')",
+                "AND (?3 IS NULL OR name COLLATE NOCASE > ?4 COLLATE NOCASE
+                     OR (name COLLATE NOCASE = ?4 COLLATE NOCASE
+                         AND relative_path COLLATE BINARY > ?3 COLLATE BINARY))",
             ),
         };
         let sql = format!(
@@ -329,27 +405,24 @@ impl Catalog {
              FROM files
              WHERE (?1 IS NULL OR parent_path = ?1)
                AND (?2 = '' OR instr(lower(name), lower(?2)) > 0)
-               AND (?3 = 0 OR last_activity_unix_ms > 0)
-               AND (?4 = 0 OR starred = 1)
+               AND (?7 = 0 OR last_activity_unix_ms > 0)
+               AND (?8 = 0 OR starred = 1)
                {type_filter}
+               {cursor_filter}
              ORDER BY {ordering}
-             LIMIT ?5"
+             LIMIT ?9"
         );
+        let recent = if view == CatalogView::Recent { 1_i64 } else { 0_i64 };
+        let favorites = if view == CatalogView::Favorites { 1_i64 } else { 0_i64 };
         let mut statement = connection.prepare(&sql)?;
-        let recent = if view == CatalogView::Recent {
-            1_i64
-        } else {
-            0_i64
-        };
-        let favorites = if view == CatalogView::Favorites {
-            1_i64
-        } else {
-            0_i64
-        };
         let rows = statement.query_map(
             params![
                 parent_path,
                 query.trim(),
+                after.map(|entry| entry.relative_path.as_str()),
+                after.map(|entry| entry.name.as_str()),
+                after.map(|entry| if entry.is_directory { 1_i64 } else { 0_i64 }).unwrap_or(0),
+                after.map(|entry| entry.last_activity_unix_ms.min(i64::MAX as u64) as i64).unwrap_or(0),
                 recent,
                 favorites,
                 MAX_LIST_ENTRIES as i64 + 1
@@ -580,125 +653,240 @@ impl Catalog {
         Ok(())
     }
 
-    /// Finds exact-content duplicates using a size prefilter and streaming BLAKE3 hashes.
-    /// Candidate bytes are read in a fixed 1 MiB buffer and never loaded into memory at once.
+    fn store_hash_batch(
+        &self,
+        records: &[HashCacheRecord],
+        scan_generation: &str,
+    ) -> Result<(), CatalogError> {
+        if records.is_empty() {
+            return Ok(());
+        }
+
+        let mut connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let transaction =
+            connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        {
+            let mut statement = transaction.prepare_cached(
+                "INSERT INTO file_hash_cache (
+                    relative_path, size_bytes, modified_unix_ns, content_hash, scan_generation
+                 ) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(relative_path) DO UPDATE SET
+                    size_bytes = excluded.size_bytes,
+                    modified_unix_ns = excluded.modified_unix_ns,
+                    content_hash = excluded.content_hash,
+                    scan_generation = excluded.scan_generation",
+            )?;
+            for record in records {
+                statement.execute(params![
+                    record.relative_path,
+                    record.size_bytes.min(i64::MAX as u64) as i64,
+                    record.modified_unix_ns,
+                    record.content_hash,
+                    scan_generation
+                ])?;
+            }
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn hash_cache_count(&self) -> Result<usize, CatalogError> {
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let count: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM file_hash_cache",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(count.max(0) as usize)
+    }
+
+    /// Finds exact-content duplicates using a size prefilter and a persistent hash cache.
+    ///
+    /// Candidate rows are fetched in small batches. File bytes are streamed through one
+    /// reusable buffer, and a digest is reused only while both size and nanosecond mtime
+    /// still match. The scan token prevents stale cache rows from appearing as matches
+    /// when a file has been changed or removed outside Cloud.
     pub fn duplicate_listing(
         &self,
         root: impl AsRef<Path>,
         query: &str,
     ) -> Result<CatalogListing, CatalogError> {
+        const HASH_BATCH: usize = 96;
+        const HASH_BUFFER_BYTES: usize = 1024 * 1024;
+
         let root = fs::canonicalize(root.as_ref())?;
+        let query = query.trim();
+        let generation = Uuid::new_v4().to_string();
+
+        let candidate_sizes = {
+            let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+            let mut statement = connection.prepare(
+                "SELECT size_bytes
+                 FROM files
+                 WHERE is_directory = 0
+                   AND (?1 = '' OR instr(lower(name), lower(?1)) > 0)
+                 GROUP BY size_bytes
+                 HAVING COUNT(*) > 1
+                 ORDER BY size_bytes DESC",
+            )?;
+            statement
+                .query_map(params![query], |row| row.get::<_, i64>(0))?
+                .collect::<Result<Vec<_>, _>>()?
+        };
+
+        let mut buffer = vec![0_u8; HASH_BUFFER_BYTES];
+
+        for size in candidate_sizes {
+            let mut last_path: Option<String> = None;
+            loop {
+                let batch = {
+                    let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+                    let mut statement = connection.prepare(
+                        "SELECT f.id, f.name, f.relative_path, f.parent_path, f.is_directory,
+                                f.size_bytes, f.modified_unix_ms, f.last_activity_unix_ms,
+                                f.starred, h.content_hash, h.modified_unix_ns
+                         FROM files f
+                         LEFT JOIN file_hash_cache h ON h.relative_path = f.relative_path
+                         WHERE f.is_directory = 0
+                           AND f.size_bytes = ?1
+                           AND (?2 = '' OR instr(lower(f.name), lower(?2)) > 0)
+                           AND (?3 IS NULL OR f.relative_path COLLATE BINARY > ?3 COLLATE BINARY)
+                         ORDER BY f.relative_path COLLATE BINARY
+                         LIMIT ?4",
+                    )?;
+                    let rows = statement.query_map(
+                        params![size, query, last_path.as_deref(), HASH_BATCH as i64],
+                        |row| {
+                            let entry = row_to_entry(row)?;
+                            let cached_hash: Option<String> = row.get(9)?;
+                            let cached_modified: Option<i64> = row.get(10)?;
+                            Ok((entry, cached_hash, cached_modified))
+                        },
+                    )?;
+                    rows.collect::<Result<Vec<_>, _>>()?
+                };
+
+                if batch.is_empty() {
+                    break;
+                }
+
+                last_path = batch.last().map(|(entry, _, _)| entry.relative_path.clone());
+                let mut verified = Vec::with_capacity(batch.len());
+
+                for (entry, cached_hash, cached_modified) in batch {
+                    let candidate = root.join(&entry.relative_path);
+                    let Ok(link_metadata) = fs::symlink_metadata(&candidate) else {
+                        continue;
+                    };
+                    if link_metadata.file_type().is_symlink() || !link_metadata.is_file() {
+                        continue;
+                    }
+
+                    let Ok(canonical) = fs::canonicalize(&candidate) else {
+                        continue;
+                    };
+                    if !canonical.starts_with(&root) {
+                        continue;
+                    }
+
+                    let Ok(before) = fs::metadata(&canonical) else {
+                        continue;
+                    };
+                    if !before.is_file() || before.len() != entry.size_bytes {
+                        continue;
+                    }
+                    let modified_ns = before
+                        .modified()
+                        .ok()
+                        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                        .map(|time| time.as_nanos().min(i64::MAX as u128) as i64);
+                    let Some(modified_ns) = modified_ns else {
+                        continue;
+                    };
+
+                    let digest = match (cached_hash, cached_modified) {
+                        (Some(digest), Some(cached_ns)) if cached_ns == modified_ns => digest,
+                        _ => {
+                            let Ok(file) = fs::File::open(&canonical) else {
+                                continue;
+                            };
+                            let mut reader = BufReader::with_capacity(HASH_BUFFER_BYTES, file);
+                            let mut hasher = blake3::Hasher::new();
+                            let mut failed = false;
+                            loop {
+                                match reader.read(&mut buffer) {
+                                    Ok(0) => break,
+                                    Ok(read) => {
+                                        hasher.update(&buffer[..read]);
+                                    }
+                                    Err(_) => {
+                                        failed = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if failed {
+                                continue;
+                            }
+
+                            let Ok(after) = fs::metadata(&canonical) else {
+                                continue;
+                            };
+                            let after_modified_ns = after
+                                .modified()
+                                .ok()
+                                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                                .map(|time| time.as_nanos().min(i64::MAX as u128) as i64);
+                            if after.len() != before.len()
+                                || after_modified_ns != Some(modified_ns)
+                            {
+                                continue;
+                            }
+
+                            hasher.finalize().to_hex().to_string()
+                        }
+                    };
+
+                    verified.push(HashCacheRecord {
+                        relative_path: entry.relative_path,
+                        size_bytes: entry.size_bytes,
+                        modified_unix_ns: modified_ns,
+                        content_hash: digest,
+                    });
+                }
+
+                self.store_hash_batch(&verified, &generation)?;
+            }
+        }
+
         let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
         let mut statement = connection.prepare(
-            "SELECT id, name, relative_path, parent_path, is_directory, size_bytes,
-                    modified_unix_ms, last_activity_unix_ms, starred
-             FROM files
-             WHERE is_directory = 0
-               AND (?1 = '' OR instr(lower(name), lower(?1)) > 0)
-             ORDER BY size_bytes DESC, name COLLATE NOCASE",
+            "SELECT f.id, f.name, f.relative_path, f.parent_path, f.is_directory,
+                    f.size_bytes, f.modified_unix_ms, f.last_activity_unix_ms, f.starred,
+                    COUNT(*) OVER (PARTITION BY h.content_hash) AS duplicate_count
+             FROM files f
+             INNER JOIN file_hash_cache h ON h.relative_path = f.relative_path
+             WHERE h.scan_generation = ?1
+               AND h.content_hash IN (
+                   SELECT content_hash
+                   FROM file_hash_cache
+                   WHERE scan_generation = ?1
+                   GROUP BY content_hash
+                   HAVING COUNT(*) > 1
+               )
+             ORDER BY duplicate_count DESC, f.size_bytes DESC, f.relative_path
+             LIMIT ?2",
         )?;
-        let rows = statement.query_map(params![query.trim()], row_to_entry)?;
-        let mut by_size: BTreeMap<u64, Vec<CatalogEntry>> = BTreeMap::new();
-        for row in rows {
-            let entry = row?;
-            by_size.entry(entry.size_bytes).or_default().push(entry);
-        }
-        drop(statement);
-        drop(connection);
-
-        let mut duplicates = Vec::new();
-        let mut buffer = vec![0_u8; 1024 * 1024];
-
-        for (_size, candidates) in by_size {
-            if candidates.len() < 2 {
-                continue;
-            }
-
-            let mut by_digest: HashMap<String, Vec<CatalogEntry>> = HashMap::new();
-            for entry in candidates {
-                let candidate = root.join(&entry.relative_path);
-                let Ok(link_metadata) = fs::symlink_metadata(&candidate) else {
-                    continue;
-                };
-                if link_metadata.file_type().is_symlink() || !link_metadata.is_file() {
-                    continue;
-                }
-
-                let Ok(canonical) = fs::canonicalize(&candidate) else {
-                    continue;
-                };
-                if !canonical.starts_with(&root) {
-                    continue;
-                }
-
-                let Ok(before) = fs::metadata(&canonical) else {
-                    continue;
-                };
-                if !before.is_file() || before.len() != entry.size_bytes {
-                    continue;
-                }
-                let before_modified = before
-                    .modified()
-                    .ok()
-                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                    .map(|time| time.as_nanos());
-
-                let Ok(file) = fs::File::open(&canonical) else {
-                    continue;
-                };
-                let mut reader = BufReader::with_capacity(1024 * 1024, file);
-                let mut hasher = blake3::Hasher::new();
-                let mut failed = false;
-                loop {
-                    match reader.read(&mut buffer) {
-                        Ok(0) => break,
-                        Ok(read) => {
-                            hasher.update(&buffer[..read]);
-                        }
-                        Err(_) => {
-                            failed = true;
-                            break;
-                        }
-                    }
-                }
-                if failed {
-                    continue;
-                }
-
-                let Ok(after) = fs::metadata(&canonical) else {
-                    continue;
-                };
-                let after_modified = after
-                    .modified()
-                    .ok()
-                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                    .map(|time| time.as_nanos());
-                if after.len() != before.len() || after_modified != before_modified {
-                    continue;
-                }
-
-                by_digest
-                    .entry(hasher.finalize().to_hex().to_string())
-                    .or_default()
-                    .push(entry);
-            }
-
-            for mut group in by_digest.into_values().filter(|group| group.len() > 1) {
-                let copies = group.len();
-                for entry in &mut group {
-                    entry.duplicate_count = copies;
-                }
-                duplicates.extend(group);
-            }
-        }
-
-        duplicates.sort_by(|left, right| {
-            right
-                .duplicate_count
-                .cmp(&left.duplicate_count)
-                .then_with(|| right.size_bytes.cmp(&left.size_bytes))
-                .then_with(|| left.relative_path.cmp(&right.relative_path))
-        });
+        let rows = statement.query_map(
+            params![generation, MAX_LIST_ENTRIES as i64 + 1],
+            |row| {
+                let mut entry = row_to_entry(row)?;
+                entry.duplicate_count = row.get::<_, i64>(9)?.max(0) as usize;
+                Ok(entry)
+            },
+        )?;
+        let mut duplicates = rows.collect::<Result<Vec<_>, _>>()?;
         let truncated = duplicates.len() > MAX_LIST_ENTRIES;
         duplicates.truncate(MAX_LIST_ENTRIES);
         Ok(CatalogListing {
@@ -980,6 +1168,134 @@ mod tests {
                 .entries
                 .iter()
                 .all(|entry| entry.name != "different.bin")
+        );
+    }
+
+    #[test]
+    fn duplicate_scan_persists_hashes_and_reuses_them() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(&root).expect("vault");
+        fs::write(root.join("first.bin"), b"same content").expect("first");
+        fs::write(root.join("second.bin"), b"same content").expect("second");
+        let database = temporary.path().join("catalog.sqlite3");
+        let catalog = Catalog::open(&database).expect("catalog");
+        catalog.scan_root(&root).expect("catalog scan");
+
+        let first = catalog.duplicate_listing(&root, "").expect("first scan");
+        assert_eq!(first.entries.len(), 2);
+        assert_eq!(catalog.hash_cache_count().expect("cache count"), 2);
+
+        let second = catalog.duplicate_listing(&root, "").expect("cached scan");
+        assert_eq!(second.entries.len(), 2);
+        assert_eq!(catalog.hash_cache_count().expect("cache count"), 2);
+    }
+
+    #[test]
+    fn content_hash_cache_is_invalidated_when_file_metadata_changes() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(&root).expect("vault");
+        fs::write(root.join("same-a.bin"), b"same").expect("first");
+        fs::write(root.join("same-b.bin"), b"same").expect("second");
+        let catalog = Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog");
+        catalog.scan_root(&root).expect("scan");
+        assert_eq!(
+            catalog
+                .duplicate_listing(&root, "")
+                .expect("hash scan")
+                .entries
+                .len(),
+            2
+        );
+        assert_eq!(catalog.hash_cache_count().expect("cache count"), 2);
+
+        fs::write(root.join("same-b.bin"), b"new").expect("change file");
+        catalog
+            .upsert_path(&root, "same-b.bin")
+            .expect("update catalog metadata");
+        assert_eq!(catalog.hash_cache_count().expect("stale hash removed"), 1);
+        assert!(
+            catalog
+                .duplicate_listing(&root, "")
+                .expect("second hash scan")
+                .entries
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn catalog_pages_are_bounded_and_do_not_repeat_entries() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(&root).expect("vault");
+        for index in 0..(MAX_LIST_ENTRIES * 2 + 7) {
+            fs::write(root.join(format!("{index:05}.txt")), b"x").expect("file");
+        }
+        let catalog = Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog");
+        catalog.scan_root(&root).expect("scan");
+
+        let first = catalog
+            .list_page(Some(""), "", CatalogView::All, 0)
+            .expect("first page");
+        let second = catalog
+            .list_page(Some(""), "", CatalogView::All, MAX_LIST_ENTRIES)
+            .expect("second page");
+        let third = catalog
+            .list_page(
+                Some(""),
+                "",
+                CatalogView::All,
+                MAX_LIST_ENTRIES * 2,
+            )
+            .expect("third page");
+
+        assert_eq!(first.entries.len(), MAX_LIST_ENTRIES);
+        assert_eq!(second.entries.len(), MAX_LIST_ENTRIES);
+        assert_eq!(third.entries.len(), 7);
+        assert!(first.truncated);
+        assert!(second.truncated);
+        assert!(!third.truncated);
+        assert_ne!(first.entries[0].relative_path, second.entries[0].relative_path);
+        assert_ne!(second.entries[0].relative_path, third.entries[0].relative_path);
+    }
+
+    #[test]
+    fn catalog_keyset_pages_are_bounded_and_do_not_repeat_entries() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(&root).expect("vault");
+        for index in 0..(MAX_LIST_ENTRIES * 2 + 7) {
+            fs::write(root.join(format!("{index:05}.txt")), b"x").expect("file");
+        }
+        let catalog = Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog");
+        catalog.scan_root(&root).expect("scan");
+
+        let first = catalog
+            .list_after(Some(""), "", CatalogView::All, None)
+            .expect("first page");
+        let after_first = first.entries.last().expect("cursor").clone();
+        let second = catalog
+            .list_after(Some(""), "", CatalogView::All, Some(&after_first))
+            .expect("second page");
+        let after_second = second.entries.last().expect("cursor").clone();
+        let third = catalog
+            .list_after(Some(""), "", CatalogView::All, Some(&after_second))
+            .expect("third page");
+
+        assert_eq!(first.entries.len(), MAX_LIST_ENTRIES);
+        assert_eq!(second.entries.len(), MAX_LIST_ENTRIES);
+        assert_eq!(third.entries.len(), 7);
+        assert!(first.truncated);
+        assert!(second.truncated);
+        assert!(!third.truncated);
+        assert!(
+            first.entries.last().unwrap().relative_path.as_str()
+                < second.entries[0].relative_path.as_str()
+        );
+        assert!(
+            second.entries.last().unwrap().relative_path.as_str()
+                < third.entries[0].relative_path.as_str()
         );
     }
 

@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "calloop-wayland-source"
-version = "0.4.2"
+version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a880c6498e560cfad23e5a13ef48fcbc3a30839df17a421c5d265c4d9458e26"
 dependencies = [
@@ -542,7 +542,7 @@ dependencies = [
 
 [[package]]
 name = "cloud-catalog"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "blake3",
  "rusqlite",
@@ -553,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "cloud-core"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "blake3",
  "tokio",
@@ -561,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "cloud-desktop"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "blake3",
  "cloud-catalog",
@@ -574,14 +574,14 @@ dependencies = [
 
 [[package]]
 name = "cloud-protocol"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "cloud-server"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "axum",
  "cloud-protocol",
@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "cloud-storage"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "tempfile",
  "thiserror 2.0.24",
@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "cloud-sync"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "tokio",
 ]
@@ -4732,7 +4732,7 @@ checksum = "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
 
 [[package]]
 name = "xkbcommon-dl"
-version = "0.4.2"
+version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d039de8032a9a8856a6be89cea3e5d12fdd82306ab7c94d74e6deab2460651c5"
 dependencies = [

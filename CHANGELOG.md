@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.4.3] - 2026-12-26
+
+### Performance and scalability
+- Add a persistent BLAKE3 digest cache keyed by vault-relative path, byte size and nanosecond modification time.
+- Invalidate cached digests when a catalog path, byte size or modification timestamp changes, and remove cache rows when entries are deleted.
+- Scan same-size duplicate candidates in fixed batches of 96 using one reusable 1 MiB read buffer; emit matches only from the current verified scan generation.
+- Add keyset pagination for catalog views. The next page starts from the last visible record instead of rescanning an ever-growing SQL offset.
+- Keep each page at 250 entries and append results only after the UI confirms that the current cursor is still valid.
+- Add a faster demo Cargo profile without thin LTO for short-lived capture builds.
+
+### Architecture and interface
+- Advance the SQLite catalog to schema v3 with an automatic v2-to-v3 migration for the persistent hash cache.
+- Move icon rendering, SVG handle caching and the original Cloud Color icon family into the desktop icons module.
+- Add twelve original color SVG assets for navigation and common actions. They are project-authored artwork, not redistributed Icons8 files.
+
+### Validation
+- Add tests for persistent hash reuse, metadata-driven invalidation and keyset page boundaries.
+- Keep remote synchronization, hosted accounts, sharing, end-to-end encryption and billing out of this local-drive milestone.
+
+
 ## [0.4.2] - 2026-12-25
 
 ### Performance

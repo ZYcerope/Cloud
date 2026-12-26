@@ -41,9 +41,12 @@ flowchart TB
 
 ## Local catalog
 
+The desktop renderer is split from application state: icon selection, original color SVG assets and SVG handle caching live in a dedicated icons module. This keeps view code smaller and lets the icon family be tested and replaced independently.
+
+
 The `cloud-catalog` crate stores metadata, not file bytes. SQLite uses WAL journaling, a bounded cache, indexed parent/name lookup, recent timestamps and a favorites flag.
 
-The catalog currently performs a complete filesystem reconciliation on startup and after explicit refresh or file mutations. A scan uses a generation token inside one transaction:
+The desktop first loads the last committed catalog snapshot. A delayed background reconciliation then checks the vault, while explicit Refresh can request another scan. Routine app mutations update only affected catalog paths. A scan uses a generation token inside one transaction:
 
 1. Walk the vault without following symbolic links.
 2. Upsert paths and metadata while retaining existing row IDs, favorites and recent timestamps for unchanged paths.
@@ -52,7 +55,7 @@ The catalog currently performs a complete filesystem reconciliation on startup a
 
 If traversal fails, the transaction rolls back and the previous complete catalog remains visible. UI-triggered scans and SQLite work run in a blocking worker, not inside the immediate Iced update handler.
 
-A rename updates the path prefix in the same metadata catalog so directory descendants keep their IDs, favorite flags and recent timestamps. The catalog can be rebuilt from the vault, but rebuilding metadata is not a destructive file operation.
+A rename updates the path prefix in the same metadata catalog so directory descendants keep their IDs, favorite flags and recent timestamps. Catalog views use keyset pagination with a 250-row page bound. The v3 schema stores verified BLAKE3 hashes in a separate local cache keyed by relative path, byte size and nanosecond modification time; database triggers invalidate cached hashes on path/metadata changes and deletions. The catalog can be rebuilt from the vault, but rebuilding metadata is not a destructive file operation.
 
 ## Local storage and imports
 
@@ -64,7 +67,7 @@ Deleted items are moved into the vault's hidden `.cloud/trash` directory. A UUID
 
 ## Local previews, snapshots and duplicate scans
 
-Text preview uses a bounded prefix read and is rendered as inert UTF-8 text. It does not execute HTML, scripts or embedded content. Raster image thumbnails are generated on demand in a hidden `.cloud/thumbnails` cache, keyed by path, file size and modification time. Source size, dimensions, decoder allocation and cached entry count are bounded. A local version snapshot is a UUID-addressed copy in the hidden `.cloud/versions` directory with sidecar metadata; the catalog does not index its bytes. Restore first snapshots the currently materialized file, stages the chosen revision in a temporary sibling and then replaces the destination with rollback on failed rename. Snapshot retention is bounded per file. Exact duplicate detection prefilters by file size and hashes candidates through a fixed-size buffer; it is an on-demand local scan, not a persistent or background hash index.
+Text preview uses a bounded prefix read and is rendered as inert UTF-8 text. It does not execute HTML, scripts or embedded content. Raster image thumbnails are generated on demand in a hidden `.cloud/thumbnails` cache, keyed by path, file size and modification time. Source size, dimensions, decoder allocation and cached entry count are bounded. A local version snapshot is a UUID-addressed copy in the hidden `.cloud/versions` directory with sidecar metadata; the catalog does not index its bytes. Restore first snapshots the currently materialized file, stages the chosen revision in a temporary sibling and then replaces the destination with rollback on failed rename. Snapshot retention is bounded per file. Exact duplicate detection prefilters by file size, processes candidates in batches of 96 and streams uncached content through one reusable 1 MiB buffer. Verified BLAKE3 digests persist locally and are reused only while file size and nanosecond modification time still match. Results are constrained to the current verification generation; hashing remains an explicit local action, not a background watcher.
 
 ## Future sync data path
 
