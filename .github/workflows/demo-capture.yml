@@ -47,8 +47,10 @@ jobs:
           CLOUD_VAULT_DIR: ${{ runner.temp }}/cloud-demo-vault
           CLOUD_INDEX_DB: ${{ runner.temp }}/cloud-demo-catalog.sqlite3
           WINIT_UNIX_BACKEND: x11
-          WGPU_BACKEND: vulkan
+          WGPU_BACKEND: gl
           LIBGL_ALWAYS_SOFTWARE: "1"
+          MESA_LOADER_DRIVER_OVERRIDE: llvmpipe
+          GALLIUM_DRIVER: llvmpipe
         run: |
           set -euo pipefail
           export DISPLAY=:99
@@ -77,10 +79,25 @@ jobs:
             sleep 1
           done
           if [ -z "$WINDOW" ]; then
+            echo "Cloud did not create a visible X11 window."
             cat "$RUNNER_TEMP/cloud-desktop.log"
             cat "$RUNNER_TEMP/xvfb.log"
             exit 1
           fi
+
+          # The renderer can fail shortly after creating the native window on a
+          # headless runner. Detect that before trying to capture a dead X11 handle.
+          for attempt in $(seq 1 12); do
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              echo "Cloud exited after creating its X11 window."
+              cat "$RUNNER_TEMP/cloud-desktop.log"
+              cat "$RUNNER_TEMP/xvfb.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          xdotool getwindowname "$WINDOW"
+          xdotool getwindowgeometry "$WINDOW"
 
           # The still image is the only 4K capture. A single PNG frame is lossless.
           xdotool windowmove "$WINDOW" 0 0

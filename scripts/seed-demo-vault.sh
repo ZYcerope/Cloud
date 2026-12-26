@@ -22,7 +22,7 @@ cat > "$ROOT/Projects/Cloud/design-notes.md" <<'EOF'
 
 The Cloud desktop uses a white surface, blue gradients, restrained dividers and system typography.
 
-The visual language is inspired by familiar cloud-drive conventions, while the icon artwork is independently licensed from Tabler Icons under MIT.
+The visual language uses the original Cloud Color SVG icon family introduced in Cloud 0.4.3.
 EOF
 
 cat > "$ROOT/Projects/Cloud/duplicate-source.txt" <<'EOF'
@@ -50,13 +50,43 @@ EOF
 
 cat > "$ROOT/Media/clip-notes.md" <<'EOF'
 Media library demo
-- A real video thumbnail renderer is planned.
-- This placeholder demonstrates the media smart collection.
+This folder includes a short generated MP4 clip and notes for the media collection.
 EOF
+
+# Generate a deterministic raster landscape so the Photos collection exercises
+# the same thumbnail path used by real user images.
+python3 - "$ROOT/Photos/Trips/landscape.png" <<'PY'
+import sys
+from PIL import Image, ImageDraw
+
+width, height = 1600, 900
+image = Image.new("RGB", (width, height))
+pixels = image.load()
+for y in range(height):
+    t = y / max(1, height - 1)
+    top = (205, 235, 252)
+    bottom = (246, 250, 255)
+    rgb = tuple(round(a + (b - a) * t) for a, b in zip(top, bottom))
+    for x in range(width):
+        pixels[x, y] = rgb
+
+draw = ImageDraw.Draw(image)
+draw.ellipse((1190, 95, 1360, 265), fill=(255, 239, 174))
+draw.polygon([(0, 610), (260, 350), (520, 600), (790, 245), (1120, 610), (1390, 385), (1600, 590), (1600, 900), (0, 900)], fill=(166, 211, 242))
+draw.polygon([(0, 690), (340, 465), (650, 700), (1030, 390), (1320, 690), (1510, 540), (1600, 620), (1600, 900), (0, 900)], fill=(53, 127, 190))
+draw.polygon([(0, 785), (380, 680), (760, 800), (1190, 700), (1600, 780), (1600, 900), (0, 900)], fill=(225, 241, 252))
+image.save(sys.argv[1], format="PNG", optimize=True)
+PY
+
+# A short deterministic clip gives the Media collection a real video asset.
+ffmpeg -hide_banner -loglevel error -y \
+  -f lavfi -i "testsrc2=size=640x360:rate=12" -t 5 \
+  -an -c:v libx264 -preset ultrafast -crf 28 -pix_fmt yuv420p \
+  "$ROOT/Media/cloud-demo-clip.mp4"
 
 cat > "$ROOT/Archives/release-notes.md" <<'EOF'
 Release archive
-Cloud 0.4.1 demo data
+Cloud 0.4.3 demo data
 EOF
 
 cat > "$ROOT/Photos/Trips/landscape.svg" <<'EOF'
