@@ -5,7 +5,7 @@
 ### Data integrity and storage
 - Install streamed imports through a same-directory temporary file using no-clobber persistence; concurrent writers cannot silently replace a file that appeared after an earlier path check.
 - Keep intentional replacement in the explicitly named write_atomic convenience API; imports and generic streams reject an existing destination.
-- Install snapshot bytes and metadata sidecars through temporary files, sync file contents before commit, and clean up all related files when metadata creation or listing fails.
+- Stage snapshot bytes and metadata sidecars through same-directory temporary files, sync file contents before each persist, and clean up related files when metadata creation or listing fails. The payload and sidecars are separate commits, not a multi-file transaction.
 - Add regression tests for no-clobber behavior, concurrent writer races and explicit atomic replacement.
 
 ### Demo capture reliability
