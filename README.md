@@ -20,9 +20,19 @@ Update 0.4.4 hardens local writes: streamed imports cannot replace an existing d
 
 <!-- CLOUD_DEMO_OUTPUTS_START -->
 <div align="center">
-  <p><strong>4K landscape screenshot and animated desktop walkthroughs</strong></p>
-  <p><em>The 0.4.4 capture workflow records the running desktop app, verifies image dimensions and visible detail, encodes short walkthroughs from bounded PNG sequences, and publishes media only after validation.</em></p>
+  <img src="assets/screenshots/cloud-desktop-0.4.4.png" width="100%" alt="Cloud 0.4.4 desktop screenshot captured at 3840 by 2160">
+  <p><strong>Cloud 0.4.4 · Real desktop UI · 4K landscape</strong></p>
 </div>
+
+### Library walkthrough
+<a href="https://github.com/ZYcerope/Cloud/actions/runs/51926894347"><img src="assets/demos/cloud-library-tour.gif" width="100%" alt="Animated preview of the Cloud library walkthrough"></a>
+
+### Smart collections and duplicate detection
+<a href="https://github.com/ZYcerope/Cloud/actions/runs/51926894347"><img src="assets/demos/cloud-collections-tour.gif" width="100%" alt="Animated preview of Cloud smart collections and duplicate detection"></a>
+
+**Capture:** [Open the Actions artifact](https://github.com/ZYcerope/Cloud/actions/runs/51926894347) for both verified GIFs and the original 4K PNG.
+
+The 4K PNG is lossless. GIFs use 800 px frames at 3 fps and a shared palette for bounded CPU time.
 <!-- CLOUD_DEMO_OUTPUTS_END -->
 
 ## What works today
