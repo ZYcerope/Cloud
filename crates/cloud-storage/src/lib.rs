@@ -8,7 +8,7 @@ use std::{
 use thiserror::Error;
 use tokio::{
     fs::{self, OpenOptions},
-    io::{AsyncRead, AsyncReadExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
 };
 use uuid::Uuid;
 
@@ -774,14 +774,34 @@ impl LocalVault {
         self.install_stream_noclobber(&parent, &destination, reader).await
     }
 
-    /// Convenience API for small in-memory values.
+    /// Atomically replaces a file with a small in-memory value.
+    ///
+    /// This API is intentionally different from `write_stream` and `import_file`,
+    /// which reject an existing destination to prevent accidental import overwrites.
     pub async fn write_atomic(
         &self,
         relative: impl AsRef<Path>,
         bytes: &[u8],
     ) -> Result<(), StorageError> {
-        let mut reader = bytes;
-        self.write_stream(relative, &mut reader).await
+        let destination = self.resolve_relative(relative)?;
+        let parent = self.checked_parent(&destination).await?;
+        let file_name = destination.file_name().ok_or(StorageError::UnsafePath)?;
+        let destination = parent.join(file_name);
+
+        let temporary = tempfile::Builder::new()
+            .prefix(".cloud-replace-")
+            .suffix(".partial")
+            .tempfile_in(&parent)?;
+        let (file, temporary_path) = temporary.into_parts();
+        let mut output = tokio::fs::File::from_std(file);
+        output.write_all(bytes).await?;
+        output.sync_all().await?;
+        drop(output);
+
+        temporary_path
+            .persist(&destination)
+            .map_err(|error| StorageError::Io(error.error))?;
+        Ok(())
     }
 
     /// Opens a checked file path for bounded streaming reads.
