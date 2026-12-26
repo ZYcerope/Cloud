@@ -478,12 +478,8 @@ impl LocalVault {
             .min(u64::MAX as u128) as u64;
 
         let mut source_file = fs::File::open(&source).await?;
-        if let Err(error) = self
-            .install_stream_noclobber(&directory, &snapshot_path, &mut source_file)
-            .await
-        {
-            return Err(error);
-        }
+        self.install_stream_noclobber(&directory, &snapshot_path, &mut source_file)
+            .await?;
 
         let time_text = created_unix_ms.to_string();
         let mut path_reader = original_path.as_bytes();
