@@ -875,6 +875,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn streaming_install_never_overwrites_existing_data() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        vault
+            .write_atomic("report.txt", b"original")
+            .await
+            .expect("original file created");
+
+        let mut replacement = &b"replacement"[..];
+        let error = vault
+            .write_stream("report.txt", &mut replacement)
+            .await
+            .expect_err("streaming install must not overwrite");
+        assert!(matches!(error, StorageError::AlreadyExists));
+        assert_eq!(
+            vault.read("report.txt").await.expect("original remains"),
+            b"original"
+        );
+    }
+
+    #[tokio::test]
+    async fn simultaneous_streaming_installs_have_exactly_one_winner() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        let mut first = &b"first writer"[..];
+        let mut second = &b"second writer"[..];
+
+        let (first_result, second_result) = tokio::join!(
+            vault.write_stream("race.bin", &mut first),
+            vault.write_stream("race.bin", &mut second),
+        );
+        assert_ne!(first_result.is_ok(), second_result.is_ok());
+        let saved = vault.read("race.bin").await.expect("one writer committed");
+        assert!(saved == b"first writer" || saved == b"second writer");
+    }
+
+    #[tokio::test]
     async fn lists_directories_with_folders_first() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let vault = LocalVault::open(directory.path())
