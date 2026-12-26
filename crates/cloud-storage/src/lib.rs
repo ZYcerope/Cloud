@@ -777,7 +777,8 @@ impl LocalVault {
         let parent = self.checked_parent(&destination).await?;
         let file_name = destination.file_name().ok_or(StorageError::UnsafePath)?;
         let destination = parent.join(file_name);
-        self.install_stream_noclobber(&parent, &destination, reader).await
+        self.install_stream_noclobber(&parent, &destination, reader)
+            .await
     }
 
     /// Atomically replaces a file with a small in-memory value.
