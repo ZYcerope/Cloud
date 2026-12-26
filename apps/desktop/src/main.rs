@@ -1301,9 +1301,7 @@ impl App {
         };
 
         let table_content = column![
-            container(file_rows)
-                .width(Length::Fill)
-                .padding(9),
+            container(file_rows).width(Length::Fill).padding(9),
             pagination_footer,
         ]
         .spacing(8);

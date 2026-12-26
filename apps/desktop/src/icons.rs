@@ -4,11 +4,7 @@ use std::{
     sync::{Mutex as StdMutex, OnceLock},
 };
 
-use iced::{
-    Color, Element, Length, Theme,
-    border::Border,
-    widget::container,
-};
+use iced::{Color, Element, Length, Theme, border::Border, widget::container};
 
 use crate::{CatalogEntry, Message};
 
