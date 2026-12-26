@@ -848,7 +848,8 @@ impl Catalog {
                                 .ok()
                                 .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
                                 .map(|time| time.as_nanos().min(i64::MAX as u128) as i64);
-                            if after.len() != before.len() || after_modified_ns != Some(modified_ns) {
+                            if after.len() != before.len() || after_modified_ns != Some(modified_ns)
+                            {
                                 continue;
                             }
 

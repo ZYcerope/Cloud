@@ -1067,7 +1067,7 @@ impl App {
             Section::Media => String::from("A smart collection of video and audio files"),
             Section::Duplicates => {
                 String::from("Exact-content matches from a cached, verified hash scan")
-            },
+            }
             Section::Trash => String::from("Restore items or remove them permanently"),
         };
 
