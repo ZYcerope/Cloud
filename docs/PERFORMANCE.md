@@ -19,7 +19,7 @@ No comparative speed claim is made until equivalent workloads are measured on eq
 | 8 MiB initial transfer chunk | Tuning baseline for future remote transfers | Needs measurement across networks |
 | Bounded MPSC queue | Backpressure protects memory | Producers wait when workers are saturated |
 | Streaming import | Avoids loading complete files into memory and installs with no-clobber semantics | Throughput depends on storage and copy buffer; hard-link/rename semantics vary by filesystem |
-| Temporary-file commit | Stages in the destination directory, syncs file contents and persists only after completion | Directory-entry durability still depends on filesystem/platform behavior |
+| Temporary-file commit | Stages in the destination directory, syncs file contents and persists only after completion | No-clobber does not guarantee atomicity on every platform; interruption may leave an orphan temporary link |
 | Explicit atomic replacement | Kept separate from import APIs so intentional replacement is visible at call sites | Callers must choose replacement semantics deliberately |
 | BLAKE3 | Fast integrity digest with streaming API | Digest is not encryption |
 | Thin LTO | Release optimization without maximum link-time cost | Longer release builds |
