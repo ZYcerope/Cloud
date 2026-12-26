@@ -79,7 +79,7 @@ flowchart TD
 
 | Component | Responsibility |
 |---|---|
-| `apps/desktop` | Iced desktop interface, native file picker and user actions |
+| `apps/desktop` | Iced desktop interface, Tokio-backed async tasks, native file picker and user actions |
 | `crates/cloud-catalog` | SQLite schema, smart collections, exact-content duplicate scanning, Favorites and Recents |
 | `crates/cloud-core` | Streaming checksums, chunk metadata and transfer primitives |
 | `crates/cloud-protocol` | Serializable domain and wire types |
@@ -95,7 +95,7 @@ See [Architecture](docs/ARCHITECTURE.md), [Sync design](docs/SYNC_DESIGN.md), [P
 - macOS: `~/Library/Application Support/Cloud/Vault` and `~/Library/Application Support/Cloud/catalog.sqlite3`
 - Linux: `$XDG_DATA_HOME/Cloud/Vault` and `$XDG_DATA_HOME/Cloud/catalog.sqlite3`; defaults to `~/.local/share/Cloud`
 
-Override paths with `CLOUD_VAULT_DIR` and `CLOUD_INDEX_DB`. The catalog stores metadata only, not file bodies. Startup shows the saved catalog first, then performs a delayed background index refresh; use Refresh to run another reconciliation. Rebuilding the catalog from the vault does not delete user files.
+Override paths with `CLOUD_VAULT_DIR` and `CLOUD_INDEX_DB`. The catalog stores metadata only, not file bodies. Startup shows the saved catalog first, then performs a delayed background index refresh; use Refresh to run another reconciliation. Iced runs with its Tokio executor because vault I/O, timers and bounded blocking catalog work require a Tokio runtime. Rebuilding the catalog from the vault does not delete user files.
 
 ## Build
 

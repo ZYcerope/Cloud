@@ -20,7 +20,7 @@ jobs:
   capture:
     name: Capture and verify real desktop media
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -107,18 +107,32 @@ jobs:
             -i :99.0+0,0 -frames:v 1 -update 1 \
             artifacts/cloud-desktop-4k.png
 
-          # Motion capture uses a 1600x900 window to keep raw X11 bandwidth bounded.
+          # Motion capture is written directly to GIF. No MP4 intermediate or
+          # unbounded encoder process is created on the hosted runner.
           xdotool windowsize --sync "$WINDOW" 1600 900
           sleep 2
-          timeout 90s ffmpeg -y -f x11grab -framerate 12 -video_size 1600x900 \
-            -i :99.0+0,0 -t 12 -an -c:v libx264 -preset ultrafast -crf 25 \
-            -pix_fmt yuv420p -movflags +faststart \
-            artifacts/cloud-desktop-walkthrough.mp4 &
+
+          timeout 120s ffmpeg -y -f x11grab -framerate 10 -video_size 1600x900 \
+            -i :99.0+0,0 -t 8 \
+            -filter_complex "[0:v]fps=6,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" \
+            -loop 0 artifacts/cloud-library-tour.gif &
           RECORDER_PID=$!
           sleep 1
-
-          # Walk through the real library and collection views.
+          xdotool mousemove 105 125 click 1
+          sleep 1
           xdotool mousemove 105 170 click 1
+          sleep 1
+          xdotool mousemove 105 215 click 1
+          sleep 1
+          xdotool mousemove 105 260 click 1
+          wait "$RECORDER_PID"
+          RECORDER_PID=""
+
+          timeout 120s ffmpeg -y -f x11grab -framerate 10 -video_size 1600x900 \
+            -i :99.0+0,0 -t 8 \
+            -filter_complex "[0:v]fps=6,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" \
+            -loop 0 artifacts/cloud-collections-tour.gif &
+          RECORDER_PID=$!
           sleep 1
           xdotool mousemove 105 305 click 1
           sleep 1
@@ -127,18 +141,8 @@ jobs:
           xdotool mousemove 105 395 click 1
           sleep 1
           xdotool mousemove 105 440 click 1
-          sleep 1
-          xdotool mousemove 105 125 click 1
           wait "$RECORDER_PID"
           RECORDER_PID=""
-
-          # Generate README previews from the already-encoded 1600x900 MP4.
-          timeout 90s ffmpeg -y -ss 0 -i artifacts/cloud-desktop-walkthrough.mp4 -t 6 \
-            -filter_complex "[0:v]fps=6,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" \
-            -loop 0 artifacts/cloud-library-tour.gif
-          timeout 90s ffmpeg -y -ss 6 -i artifacts/cloud-desktop-walkthrough.mp4 -t 6 \
-            -filter_complex "[0:v]fps=6,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" \
-            -loop 0 artifacts/cloud-collections-tour.gif
 
           # Verify the still is genuinely 4K and contains visible desktop detail.
           python3 - <<'PY'
@@ -158,9 +162,7 @@ jobs:
           print(f"Verified screenshot: {image.size}, {image_path.stat().st_size} bytes, {len(colors)} sampled colors")
           PY
 
-          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate \
-            -of csv=p=0 artifacts/cloud-desktop-walkthrough.mp4 > artifacts/video-metadata.txt
-          grep -q '1600,900' artifacts/video-metadata.txt
+          : > artifacts/gif-metadata.txt
           for gif in artifacts/*.gif; do
             test -s "$gif"
             ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate \
@@ -192,7 +194,6 @@ jobs:
           cp artifacts/cloud-desktop-4k.png assets/screenshots/cloud-desktop-0.4.3.png
           cp artifacts/cloud-library-tour.gif assets/demos/cloud-library-tour.gif
           cp artifacts/cloud-collections-tour.gif assets/demos/cloud-collections-tour.gif
-          cp artifacts/cloud-desktop-walkthrough.mp4 assets/demos/cloud-desktop-walkthrough.mp4
 
           python3 - <<'PY'
           import os
@@ -220,9 +221,9 @@ jobs:
           ### Smart collections and duplicate detection
           <a href="{run_url}"><img src="assets/demos/cloud-collections-tour.gif" width="100%" alt="Animated preview of Cloud smart collections and duplicate detection"></a>
 
-          **Full recording:** [Download the 1600×900 MP4 and capture metadata from the Actions artifact]({run_url}).
+          **Capture:** [Open the Actions artifact]({run_url}) for both verified GIFs and the original 4K PNG.
 
-          The 4K PNG is lossless. GIF previews use a 960 px width and a 6 fps target.
+          The 4K PNG is lossless. GIFs are encoded directly from the running desktop at 960 px wide and 6 fps.
           <!-- CLOUD_DEMO_OUTPUTS_END -->"""
           text = text[:left] + content + text[right + len(end):]
           readme.write_text(text, encoding="utf-8")
@@ -230,7 +231,7 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/screenshots/cloud-desktop-0.4.3.png assets/demos/cloud-library-tour.gif assets/demos/cloud-collections-tour.gif assets/demos/cloud-desktop-walkthrough.mp4 README.md
+          git add assets/screenshots/cloud-desktop-0.4.3.png assets/demos/cloud-library-tour.gif assets/demos/cloud-collections-tour.gif README.md
           if ! git diff --cached --quiet; then
             git commit -m "docs: publish Cloud 0.4.3 verified desktop demo"
             git push origin HEAD:main

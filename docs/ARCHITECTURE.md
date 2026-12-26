@@ -11,6 +11,8 @@
 
 ## Runtime layers
 
+The desktop uses Iced's Tokio executor explicitly. UI tasks call Tokio filesystem APIs, timers and `spawn_blocking`; those calls must execute inside the Tokio reactor. A regression test verifies runtime entry and the blocking worker before the application is considered CI-ready.
+
 ```mermaid
 flowchart TB
   subgraph Desktop

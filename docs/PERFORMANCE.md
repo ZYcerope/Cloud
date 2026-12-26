@@ -10,7 +10,7 @@ No comparative speed claim is made until equivalent workloads are measured on eq
 
 | Choice | Rationale | Trade-off |
 |---|---|---|
-| Tokio asynchronous file operations | Keeps disk work away from immediate UI updates | Async task overhead must be bounded |
+| Iced Tokio executor + async file operations | Runs Tokio filesystem, timers and blocking workers in the runtime expected by app tasks | Runtime feature must stay enabled in the Iced dependency |
 | SQLite WAL | Allows readers while writes are appended to the WAL | Requires checkpoint policy and disk-space monitoring |
 | Indexed parent/name lookup | Fast folder views and name search without reading file bodies | Full-text and locale-aware search may need a dedicated index later |
 | 250-entry keyset pages | Bounds metadata allocations and visible UI work | Virtualized row reuse remains a future improvement |
@@ -63,6 +63,9 @@ The catalog caps each keyset page at 250 rows and configures a modest SQLite pag
 
 ## Tooling
 
+- The headless UI capture keeps one lossless 4K PNG and writes two short GIFs directly from X11; it does not build an MP4 intermediate.
+- The capture workflow has a 20-minute job limit and bounded FFmpeg command timeouts so a stuck runner cannot occupy a worker indefinitely.
+- Capture validation checks window survival, PNG dimensions and visible image detail, plus GIF stream metadata.
 - Capture raw JSON Lines benchmark records.
 - Run `python tools/benchmark_report.py results.jsonl` to produce a summary.
 - Keep raw results with the commit SHA and machine notes.

@@ -15,6 +15,11 @@
 - Move icon rendering, SVG handle caching and the original Cloud Color icon family into the desktop icons module.
 - Add twelve original color SVG assets for navigation and common actions. They are project-authored artwork, not redistributed Icons8 files.
 
+### Reliability
+- Enable Iced's Tokio executor explicitly so asynchronous vault I/O, timers and catalog blocking workers run inside the runtime they require.
+- Add a regression test for the Iced Tokio context and blocking worker.
+- Replace the MP4-intermediate capture path with direct GIF capture, retain the lossless 4K PNG and enforce a 20-minute job timeout.
+
 ### Validation
 - Add tests for persistent hash reuse, metadata-driven invalidation and keyset page boundaries.
 - Keep remote synchronization, hosted accounts, sharing, end-to-end encryption and billing out of this local-drive milestone.

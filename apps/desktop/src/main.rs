@@ -2398,4 +2398,23 @@ mod tests {
         assert!(!is_previewable_text("script.exe"));
         assert!(!is_previewable_text("photo.png"));
     }
+
+    #[test]
+    fn iced_executor_provides_tokio_reactor_and_blocking_pool() {
+        use iced::executor::Executor;
+
+        let executor = <iced::executor::Default as Executor>::new()
+            .expect("Iced Tokio executor initializes");
+        let has_runtime = Executor::enter(&executor, || {
+            tokio::runtime::Handle::try_current().is_ok()
+        });
+        assert!(has_runtime, "Iced tasks must run inside a Tokio context");
+
+        let value = Executor::block_on(&executor, async {
+            tokio::task::spawn_blocking(|| 42)
+                .await
+                .expect("blocking task completes")
+        });
+        assert_eq!(value, 42);
+    }
 }

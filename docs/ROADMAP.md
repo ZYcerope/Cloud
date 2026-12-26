@@ -73,6 +73,8 @@ Milestones are targets, not promises. A feature is complete only when its implem
 - [x] Add keyset-based 250-entry pagination and explicit Load more actions
 - [x] Split icon rendering and SVG handle caching into a dedicated UI module
 - [x] Add twelve original multicolor SVG navigation/action assets
+- [x] Run Iced tasks on the Tokio executor required by async vault I/O and blocking catalog work
+- [x] Encode showcase GIFs directly from desktop capture and enforce hard job/capture timeouts
 - [ ] Publish a verified 4K landscape screenshot and short GIF walkthroughs
 - [ ] Publish named-hardware benchmark results for scan duration, duplicate cold/warm passes, search p95 and peak RSS
 - [ ] Complete keyboard navigation, focus-visible and screen-reader review
