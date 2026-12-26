@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.4] - 2026-12-26
+
+### Data integrity and storage
+- Install streamed imports through a same-directory temporary file using no-clobber persistence; concurrent writers cannot silently replace a file that appeared after an earlier path check.
+- Keep intentional replacement in the explicitly named write_atomic convenience API; imports and generic streams reject an existing destination.
+- Install snapshot bytes and metadata sidecars through temporary files, sync file contents before commit, and clean up all related files when metadata creation or listing fails.
+- Add regression tests for no-clobber behavior, concurrent writer races and explicit atomic replacement.
+
+### Demo capture reliability
+- Capture short walkthroughs as bounded 800×450 PNG frame sequences and encode GIFs with a shared 128-color palette using Pillow.
+- Keep the 4K still capture independent of GIF encoding; verify frame count, dimensions and non-empty media before publishing.
+
+### Roadmap
+- Replace the previous broad roadmap with 72 sequential release milestones from 0.4.4 through 0.15.5. The roadmap prioritizes data integrity, bounded resource use, performance measurement, filesystem reconciliation, sync durability, security and cross-platform reliability.
+- No release after 0.15.5 is part of this plan.
+
+### Validation
+- CI must pass formatting, Clippy, workspace tests and the demo-capture workflow before the 0.4.4 branch is considered complete.
+
 ## [0.4.3] - 2026-12-26
 
 ### Performance and scalability
