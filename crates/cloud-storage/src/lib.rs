@@ -8,7 +8,7 @@ use std::{
 use thiserror::Error;
 use tokio::{
     fs::{self, OpenOptions},
-    io::{AsyncRead, AsyncReadExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
 };
 use uuid::Uuid;
 
@@ -407,8 +407,44 @@ impl LocalVault {
         Ok(())
     }
 
+    /// Installs a stream through a temporary file without replacing an existing destination.
+    ///
+    /// The temporary is created in the destination directory, synced before installation,
+    /// and persisted with no-clobber semantics. Dropping the temporary path cleans up failures.
+    async fn install_stream_noclobber<R>(
+        &self,
+        parent: &Path,
+        destination: &Path,
+        reader: &mut R,
+    ) -> Result<(), StorageError>
+    where
+        R: AsyncRead + Unpin,
+    {
+        let temporary = tempfile::Builder::new()
+            .prefix(".cloud-write-")
+            .suffix(".partial")
+            .tempfile_in(parent)?;
+        let (file, temporary_path) = temporary.into_parts();
+        let mut output = tokio::fs::File::from_std(file);
+
+        tokio::io::copy(reader, &mut output).await?;
+        output.sync_all().await?;
+        drop(output);
+
+        temporary_path
+            .persist_noclobber(destination)
+            .map_err(|error| {
+                if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+                    StorageError::AlreadyExists
+                } else {
+                    StorageError::Io(error.error)
+                }
+            })?;
+        Ok(())
+    }
+
     /// Creates an immutable local snapshot of a regular file.
-    /// Snapshot bytes are stored outside normal vault indexing in the internal versions directory.
+    /// Snapshot bytes are installed atomically outside normal vault indexing.
     pub async fn create_snapshot(
         &self,
         relative: impl AsRef<Path>,
@@ -441,21 +477,35 @@ impl LocalVault {
             .as_millis()
             .min(u64::MAX as u128) as u64;
 
-        fs::copy(&source, &snapshot_path).await?;
+        let mut source_file = fs::File::open(&source).await?;
+        self.install_stream_noclobber(&directory, &snapshot_path, &mut source_file)
+            .await?;
+
+        let time_text = created_unix_ms.to_string();
+        let mut path_reader = original_path.as_bytes();
+        let mut time_reader = time_text.as_bytes();
         let metadata_result = async {
-            fs::write(&path_metadata, original_path.as_bytes()).await?;
-            fs::write(&time_metadata, created_unix_ms.to_string()).await?;
-            Ok::<(), std::io::Error>(())
+            self.install_stream_noclobber(&directory, &path_metadata, &mut path_reader)
+                .await?;
+            self.install_stream_noclobber(&directory, &time_metadata, &mut time_reader)
+                .await?;
+            Ok::<(), StorageError>(())
         }
         .await;
         if let Err(error) = metadata_result {
             let _ = fs::remove_file(&snapshot_path).await;
             let _ = fs::remove_file(&path_metadata).await;
             let _ = fs::remove_file(&time_metadata).await;
-            return Err(StorageError::Io(error));
+            return Err(error);
         }
 
-        let versions = self.list_snapshots(&original_path).await?;
+        let versions = match self.list_snapshots(&original_path).await {
+            Ok(versions) => versions,
+            Err(error) => {
+                let _ = self.remove_snapshot_files(&id).await;
+                return Err(error);
+            }
+        };
         for obsolete in versions.into_iter().skip(MAX_SNAPSHOTS_PER_FILE) {
             self.remove_snapshot_files(&obsolete.id).await?;
         }
@@ -700,11 +750,6 @@ impl LocalVault {
         let parent = self.checked_parent(&destination).await?;
         let name = destination.file_name().ok_or(StorageError::UnsafePath)?;
         let destination = parent.join(name);
-
-        if fs::symlink_metadata(&destination).await.is_ok() {
-            return Err(StorageError::AlreadyExists);
-        }
-
         let mut input = fs::File::open(source).await?;
         self.write_stream(
             destination
@@ -715,7 +760,7 @@ impl LocalVault {
         .await
     }
 
-    /// Stream into a bounded Tokio buffer and rename the completed file into place.
+    /// Stream into a bounded temporary file and install only if the destination is absent.
     pub async fn write_stream<R>(
         &self,
         relative: impl AsRef<Path>,
@@ -727,42 +772,39 @@ impl LocalVault {
         let destination = self.resolve_relative(relative)?;
         let parent = self.checked_parent(&destination).await?;
         let file_name = destination.file_name().ok_or(StorageError::UnsafePath)?;
-        let temporary = parent.join(format!(
-            ".{}.{}.partial",
-            file_name.to_string_lossy(),
-            Uuid::new_v4()
-        ));
-
-        let write_result = async {
-            let mut output = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)
-                .await?;
-            tokio::io::copy(reader, &mut output).await?;
-            output.sync_all().await?;
-            drop(output);
-            fs::rename(&temporary, &destination).await?;
-            Ok::<(), std::io::Error>(())
-        }
-        .await;
-
-        if let Err(error) = write_result {
-            let _ = fs::remove_file(&temporary).await;
-            return Err(StorageError::Io(error));
-        }
-
-        Ok(())
+        let destination = parent.join(file_name);
+        self.install_stream_noclobber(&parent, &destination, reader)
+            .await
     }
 
-    /// Convenience API for small in-memory values.
+    /// Atomically replaces a file with a small in-memory value.
+    ///
+    /// This API is intentionally different from `write_stream` and `import_file`,
+    /// which reject an existing destination to prevent accidental import overwrites.
     pub async fn write_atomic(
         &self,
         relative: impl AsRef<Path>,
         bytes: &[u8],
     ) -> Result<(), StorageError> {
-        let mut reader = bytes;
-        self.write_stream(relative, &mut reader).await
+        let destination = self.resolve_relative(relative)?;
+        let parent = self.checked_parent(&destination).await?;
+        let file_name = destination.file_name().ok_or(StorageError::UnsafePath)?;
+        let destination = parent.join(file_name);
+
+        let temporary = tempfile::Builder::new()
+            .prefix(".cloud-replace-")
+            .suffix(".partial")
+            .tempfile_in(&parent)?;
+        let (file, temporary_path) = temporary.into_parts();
+        let mut output = tokio::fs::File::from_std(file);
+        output.write_all(bytes).await?;
+        output.sync_all().await?;
+        drop(output);
+
+        temporary_path
+            .persist(&destination)
+            .map_err(|error| StorageError::Io(error.error))?;
+        Ok(())
     }
 
     /// Opens a checked file path for bounded streaming reads.
@@ -833,6 +875,65 @@ mod tests {
             .expect("stream read succeeds");
 
         assert_eq!(restored, b"streamed cloud payload");
+    }
+
+    #[tokio::test]
+    async fn write_atomic_explicitly_replaces_an_existing_file() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        vault
+            .write_atomic("replace.txt", b"old")
+            .await
+            .expect("initial write");
+        vault
+            .write_atomic("replace.txt", b"new")
+            .await
+            .expect("explicit atomic replacement");
+
+        assert_eq!(vault.read("replace.txt").await.expect("read"), b"new");
+    }
+
+    #[tokio::test]
+    async fn streaming_install_never_overwrites_existing_data() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        vault
+            .write_atomic("report.txt", b"original")
+            .await
+            .expect("original file created");
+
+        let mut replacement = &b"replacement"[..];
+        let error = vault
+            .write_stream("report.txt", &mut replacement)
+            .await
+            .expect_err("streaming install must not overwrite");
+        assert!(matches!(error, StorageError::AlreadyExists));
+        assert_eq!(
+            vault.read("report.txt").await.expect("original remains"),
+            b"original"
+        );
+    }
+
+    #[tokio::test]
+    async fn simultaneous_streaming_installs_have_exactly_one_winner() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        let mut first = &b"first writer"[..];
+        let mut second = &b"second writer"[..];
+
+        let (first_result, second_result) = tokio::join!(
+            vault.write_stream("race.bin", &mut first),
+            vault.write_stream("race.bin", &mut second),
+        );
+        assert_ne!(first_result.is_ok(), second_result.is_ok());
+        let saved = vault.read("race.bin").await.expect("one writer committed");
+        assert!(saved == b"first writer" || saved == b"second writer");
     }
 
     #[tokio::test]

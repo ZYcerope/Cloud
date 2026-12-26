@@ -1,4 +1,4 @@
-name: Cloud 0.4.3 demo capture
+name: Cloud 0.4.4 demo capture
 
 on:
   push:
@@ -112,10 +112,12 @@ jobs:
           xdotool windowsize --sync "$WINDOW" 1600 900
           sleep 2
 
-          timeout 120s ffmpeg -y -f x11grab -framerate 10 -video_size 1600x900 \
-            -i :99.0+0,0 -t 8 \
-            -filter_complex "[0:v]fps=6,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" \
-            -loop 0 artifacts/cloud-library-tour.gif &
+          LIBRARY_FRAMES="$RUNNER_TEMP/cloud-library-frames"
+          mkdir -p "$LIBRARY_FRAMES"
+          timeout 30s ffmpeg -y -f x11grab -framerate 3 -video_size 1600x900 \
+            -i :99.0+0,0 -t 6 \
+            -vf "scale=800:450:flags=fast_bilinear" \
+            "$LIBRARY_FRAMES/frame-%03d.png" &
           RECORDER_PID=$!
           sleep 1
           xdotool mousemove 105 125 click 1
@@ -128,10 +130,12 @@ jobs:
           wait "$RECORDER_PID"
           RECORDER_PID=""
 
-          timeout 120s ffmpeg -y -f x11grab -framerate 10 -video_size 1600x900 \
-            -i :99.0+0,0 -t 8 \
-            -filter_complex "[0:v]fps=6,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer" \
-            -loop 0 artifacts/cloud-collections-tour.gif &
+          COLLECTION_FRAMES="$RUNNER_TEMP/cloud-collections-frames"
+          mkdir -p "$COLLECTION_FRAMES"
+          timeout 30s ffmpeg -y -f x11grab -framerate 3 -video_size 1600x900 \
+            -i :99.0+0,0 -t 6 \
+            -vf "scale=800:450:flags=fast_bilinear" \
+            "$COLLECTION_FRAMES/frame-%03d.png" &
           RECORDER_PID=$!
           sleep 1
           xdotool mousemove 105 305 click 1
@@ -143,6 +147,52 @@ jobs:
           xdotool mousemove 105 440 click 1
           wait "$RECORDER_PID"
           RECORDER_PID=""
+
+          # GIF encoding is done from a small, bounded PNG sequence with Pillow.
+          # This avoids the very slow palettegen/paletteuse filter graph on llvmpipe.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from PIL import Image
+
+          def encode_gif(frame_dir: str, destination: str) -> None:
+              files = sorted(Path(frame_dir).glob("frame-*.png"))
+              if len(files) < 8:
+                  raise SystemExit(f"{frame_dir}: expected at least 8 frames, got {len(files)}")
+              frames = [Image.open(path).convert("RGB") for path in files]
+              width, height = frames[0].size
+              if any(frame.size != (width, height) for frame in frames):
+                  raise SystemExit(f"{frame_dir}: inconsistent frame dimensions")
+
+              # Build one shared palette from every captured frame so navigation
+              # colors remain consistent without a per-frame 4K palette pass.
+              sample = Image.new("RGB", (width, height * len(frames)))
+              for index, frame in enumerate(frames):
+                  sample.paste(frame, (0, index * height))
+              palette = sample.quantize(colors=128, method=Image.Quantize.MEDIANCUT)
+              indexed = [
+                  frame.quantize(palette=palette, dither=Image.Dither.NONE)
+                  for frame in frames
+              ]
+              indexed[0].save(
+                  destination,
+                  save_all=True,
+                  append_images=indexed[1:],
+                  duration=333,
+                  loop=0,
+                  optimize=True,
+                  disposal=2,
+              )
+              for frame in frames:
+                  frame.close()
+              sample.close()
+              if Path(destination).stat().st_size < 5_000:
+                  raise SystemExit(f"{destination}: GIF output is suspiciously small")
+
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          encode_gif(runner_temp / "cloud-library-frames", "artifacts/cloud-library-tour.gif")
+          encode_gif(runner_temp / "cloud-collections-frames", "artifacts/cloud-collections-tour.gif")
+          PY
 
           # Verify the still is genuinely 4K and contains visible desktop detail.
           python3 - <<'PY'
@@ -173,7 +223,7 @@ jobs:
       - name: Upload verified demo artifacts
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: cloud-0.4.3-demo-captures
+          name: cloud-0.4.4-demo-captures
           path: artifacts/
           if-no-files-found: error
           retention-days: 30
@@ -186,12 +236,12 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$GITHUB_REF_NAME" != "main" ]; then
-            echo "The 0.4.3 media publishing workflow must run from main."
+            echo "The 0.4.4 media publishing workflow must run from main."
             exit 1
           fi
 
           mkdir -p assets/screenshots assets/demos
-          cp artifacts/cloud-desktop-4k.png assets/screenshots/cloud-desktop-0.4.3.png
+          cp artifacts/cloud-desktop-4k.png assets/screenshots/cloud-desktop-0.4.4.png
           cp artifacts/cloud-library-tour.gif assets/demos/cloud-library-tour.gif
           cp artifacts/cloud-collections-tour.gif assets/demos/cloud-collections-tour.gif
 
@@ -211,8 +261,8 @@ jobs:
           run_url = f'{os.environ["GITHUB_SERVER_URL"]}/{repo}/actions/runs/{os.environ["GITHUB_RUN_ID"]}'
           content = f"""<!-- CLOUD_DEMO_OUTPUTS_START -->
           <div align="center">
-            <img src="assets/screenshots/cloud-desktop-0.4.3.png" width="100%" alt="Cloud 0.4.3 desktop screenshot captured at 3840 by 2160">
-            <p><strong>Cloud 0.4.3 · Real desktop UI · 4K landscape</strong></p>
+            <img src="assets/screenshots/cloud-desktop-0.4.4.png" width="100%" alt="Cloud 0.4.4 desktop screenshot captured at 3840 by 2160">
+            <p><strong>Cloud 0.4.4 · Real desktop UI · 4K landscape</strong></p>
           </div>
 
           ### Library walkthrough
@@ -223,7 +273,7 @@ jobs:
 
           **Capture:** [Open the Actions artifact]({run_url}) for both verified GIFs and the original 4K PNG.
 
-          The 4K PNG is lossless. GIFs are encoded directly from the running desktop at 960 px wide and 6 fps.
+          The 4K PNG is lossless. GIFs use 800 px frames at 3 fps and a shared palette for bounded CPU time.
           <!-- CLOUD_DEMO_OUTPUTS_END -->"""
           text = text[:left] + content + text[right + len(end):]
           readme.write_text(text, encoding="utf-8")
@@ -231,8 +281,8 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/screenshots/cloud-desktop-0.4.3.png assets/demos/cloud-library-tour.gif assets/demos/cloud-collections-tour.gif README.md
+          git add assets/screenshots/cloud-desktop-0.4.4.png assets/demos/cloud-library-tour.gif assets/demos/cloud-collections-tour.gif README.md
           if ! git diff --cached --quiet; then
-            git commit -m "docs: publish Cloud 0.4.3 verified desktop demo"
+            git commit -m "docs: publish Cloud 0.4.4 verified desktop demo"
             git push origin HEAD:main
           fi

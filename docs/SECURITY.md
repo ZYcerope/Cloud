@@ -2,7 +2,7 @@
 
 ## Status
 
-Cloud 0.4.3 is a local-drive engineering milestone, not a hosted multi-user service. The desktop stores file contents, trash and version snapshots in a per-user local vault and file metadata in a per-user SQLite database. The standalone HTTP service exposes health/status diagnostics only.
+Cloud 0.4.4 is a local-drive engineering milestone, not a hosted multi-user service. The desktop stores file contents, trash and version snapshots in a per-user local vault and file metadata in a per-user SQLite database. The standalone HTTP service exposes health/status diagnostics only.
 
 Do not bind the diagnostics service to a public interface or expose it directly to the internet. No account authentication, remote object upload, sharing permissions or production authorization layer exists.
 
@@ -12,8 +12,11 @@ Do not bind the diagnostics service to a public interface or expose it directly 
 - The vault root is canonicalized before local file operations.
 - Directory enumeration and catalog scans skip symbolic links rather than following them.
 - Parent directories are canonicalized and checked against the vault root before writes and file operations.
-- Imports reject existing destinations to avoid accidental overwrite.
-- File imports use temporary siblings, bounded streaming copy, flush and final rename.
+- Imports reject existing destinations using no-clobber installation, including the race where a destination appears during the write.
+- Streamed imports use same-directory tempfile staging, bounded copy and file sync before installation.
+- The no-clobber API never replaces an existing destination, but tempfile does not guarantee an atomic operation on every platform; interruption can leave an orphan temporary hard link for later cleanup.
+- The small-value write_atomic API is an intentional replacement operation and remains separate from import APIs.
+- Snapshot payloads and metadata sidecars are staged before installation; ordinary write failures clean up the associated temporary files.
 - The standard Delete action moves items into a hidden local trash directory and records the original relative path for restoration.
 - Restore rejects an existing destination instead of overwriting it.
 - Permanent deletion from the trash is non-recursive; non-empty folders are preserved.

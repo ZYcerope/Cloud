@@ -18,7 +18,9 @@ No comparative speed claim is made until equivalent workloads are measured on eq
 | 1 MiB checksum buffer | Keeps whole-file hashing memory constant | May not be optimal for every storage device |
 | 8 MiB initial transfer chunk | Tuning baseline for future remote transfers | Needs measurement across networks |
 | Bounded MPSC queue | Backpressure protects memory | Producers wait when workers are saturated |
-| Streaming import | Avoids loading complete files into memory | Throughput depends on storage and copy buffer |
+| Streaming import | Avoids loading complete files into memory and installs with no-clobber semantics | Throughput depends on storage and copy buffer; hard-link/rename semantics vary by filesystem |
+| Temporary-file commit | Stages in the destination directory, syncs file contents and persists only after completion | No-clobber does not guarantee atomicity on every platform; interruption may leave an orphan temporary link |
+| Explicit atomic replacement | Kept separate from import APIs so intentional replacement is visible at call sites | Callers must choose replacement semantics deliberately |
 | BLAKE3 | Fast integrity digest with streaming API | Digest is not encryption |
 | Thin LTO | Release optimization without maximum link-time cost | Longer release builds |
 
@@ -29,6 +31,23 @@ The catalog stores names, paths, timestamps, sizes, flags and stable IDs only. I
 Startup opens the last committed snapshot, then schedules a delayed reconciliation on a blocking worker after the first view has rendered. Explicit Refresh can request another reconciliation. Filesystem watcher-based reconciliation is not included yet; changes made outside the application are picked up by the startup scan or a manual refresh. Search input is debounced and older asynchronous results are discarded when a newer view request supersedes them.
 
 Smart collections are SQL-filtered views over indexed file names and do not read file bodies. Duplicate detection is on-demand: it groups by file size, fetches candidates in batches of 96 and streams uncached bytes through one reusable 1 MiB buffer. Verified BLAKE3 digests are stored in a local hash-cache table keyed by relative path, byte size and nanosecond modification time. SQLite triggers invalidate rows when an indexed path or file metadata changes, and deletion removes the associated digest. Every duplicate run marks only files whose current size and modification time were checked; final groups are selected from that run's scan generation so stale cache rows do not leak into results. Opening the Duplicates section does not start hashing. A user-triggered scan runs in a blocking worker, and the last result is filtered locally while searching. Catalog pages contain at most 250 rows and subsequent pages are fetched only when explicitly requested. Text preview reads at most 8 KiB for the detail panel, while the storage layer enforces a 32 KiB hard cap. Raster thumbnails support JPEG, PNG, WebP, GIF and BMP, reject source files above 32 MiB or 20 megapixels, cap the decoder allocation budget and keep at most 256 cached thumbnails, each no larger than 512 KiB. Local version snapshots are explicit copies and consume disk space; per-file retention is capped at 25 snapshots in this milestone.
+
+## Proposed acceptance thresholds
+
+The following are **engineering targets**, not measured claims about the current release. Before publication, record the exact CPU, memory, filesystem, OS, dataset seed and cache state.
+
+| Workload | Proposed target | Required measurement |
+|---|---:|---|
+| Warm catalog page (250 rows, 100k entries) | p95 ≤ 200 ms | SQL + mapping + UI task dispatch |
+| Indexed filename search (100k entries) | p95 ≤ 300 ms | Cold and warm query latency |
+| Startup from committed catalog (100k entries) | UI-ready p95 ≤ 1.5 s | Exclude the later background reconciliation |
+| Streamed 1 GiB import | Additional peak RSS ≤ 64 MiB per worker | Measure process RSS over baseline |
+| Hash one large file | Memory independent of file size | Report buffer size and maximum RSS |
+| Duplicate scan | Candidate metadata bounded to 96 rows per batch | Include cold and warm digest-cache runs |
+| Background reconciliation | No unbounded task or row allocation | Record peak RSS, queue depth and UI frame pacing |
+| Failed no-clobber install | Existing destination remains byte-for-byte unchanged | Include concurrent writers and destination races |
+
+A target is not considered achieved from one run. Use at least five measured runs after one warm-up, report median and p95, preserve raw JSON Lines, and investigate outliers rather than deleting them. If reference hardware cannot meet a target, publish the measured result and revise the target through a documented decision.
 
 ## Benchmark protocol
 
@@ -63,9 +82,9 @@ The catalog caps each keyset page at 250 rows and configures a modest SQLite pag
 
 ## Tooling
 
-- The headless UI capture keeps one lossless 4K PNG and writes two short GIFs directly from X11; it does not build an MP4 intermediate.
-- The capture workflow has a 20-minute job limit and bounded FFmpeg command timeouts so a stuck runner cannot occupy a worker indefinitely.
-- Capture validation checks window survival, PNG dimensions and visible image detail, plus GIF stream metadata.
+- The headless UI capture keeps one lossless 4K PNG. Short walkthroughs are captured as 800×450 PNG frame sequences at 3 fps and encoded with one shared 128-color Pillow palette; this avoids the expensive software-rendered FFmpeg palette filter graph.
+- Every frame-capture command has a hard timeout and minimum-frame check. The workflow verifies PNG dimensions, visible image detail, GIF dimensions/frame metadata and non-empty output before publication.
+- The capture job has a 20-minute overall limit; per-command timeouts are shorter so a stuck encoder cannot occupy a runner for the full job.
 - Capture raw JSON Lines benchmark records.
 - Run `python tools/benchmark_report.py results.jsonl` to produce a summary.
 - Keep raw results with the commit SHA and machine notes.

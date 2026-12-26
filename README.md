@@ -4,7 +4,7 @@
   <p><strong>A calm, local-first desktop drive.</strong></p>
   <p>Native Rust desktop · Clean system-native interface · Color-coded file library</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.4.3-2563EB?style=for-the-badge" alt="Version 0.4.3">
+    <img src="https://img.shields.io/badge/version-0.4.4-2563EB?style=for-the-badge" alt="Version 0.4.4">
     <img src="https://img.shields.io/badge/Rust-1.101.0-DE8A43?style=for-the-badge&logo=rust&logoColor=white" alt="Rust">
     <img src="https://img.shields.io/badge/Iced-0.14-7C3AED?style=for-the-badge" alt="Iced">
     <img src="https://img.shields.io/badge/SQLite-WAL-0F766E?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite">
@@ -16,12 +16,12 @@
 
 ## Showcase
 
-Update 0.4.3 scales the local library with persistent duplicate intelligence, keyset pagination, bounded candidate batches and a maintainable original color-icon system.
+Update 0.4.4 hardens local writes: streamed imports cannot replace an existing destination, snapshot payloads and sidecars are installed through temporary files, and desktop demo capture uses bounded frame sequences.
 
 <!-- CLOUD_DEMO_OUTPUTS_START -->
 <div align="center">
   <p><strong>4K landscape screenshot and animated desktop walkthroughs</strong></p>
-  <p><em>The 0.4.3 capture workflow records the running desktop app, verifies image dimensions and publishes media after successful validation.</em></p>
+  <p><em>The 0.4.4 capture workflow records the running desktop app, verifies image dimensions and visible detail, encodes short walkthroughs from bounded PNG sequences, and publishes media only after validation.</em></p>
 </div>
 <!-- CLOUD_DEMO_OUTPUTS_END -->
 
@@ -33,6 +33,8 @@ Update 0.4.3 scales the local library with persistent duplicate intelligence, ke
 | White workspace with system-native typography | Implemented |
 | Color-coded SVG navigation and file icons | Implemented |
 | Real local vault and native multi-file import | Implemented |
+| No-clobber streaming import installation | Implemented |
+| Temporary-file snapshot payload and sidecar staging | Implemented |
 | Create folders, rename items and navigate breadcrumbs | Implemented |
 | Recoverable Recently Deleted with restore | Implemented |
 | Smart Images, Documents and Media collections | Implemented |
@@ -58,7 +60,7 @@ The navigation and action icons now use original Cloud Color SVG artwork authore
 
 Cloud is currently a **local-first desktop drive**, not a hosted multi-device cloud service. Files, catalog metadata, snapshots, thumbnails and Recently Deleted data stay on the local device. The application does not claim that a file is remotely synced.
 
-Not implemented in 0.4.3: hosted accounts, remote object storage, multi-device synchronization, device enrollment, sharing, end-to-end encryption, subscription entitlements or payment processing. These remain later roadmap work.
+Not implemented in 0.4.4: hosted accounts, remote object storage, multi-device synchronization, device enrollment, sharing, end-to-end encryption, subscription entitlements or payment processing. These remain later roadmap work.
 
 ## Architecture
 
@@ -119,7 +121,7 @@ See [Performance engineering](docs/PERFORMANCE.md) and [Security model](docs/SEC
 
 ## Updates
 
-- Current update: **0.4.3**
+- Current update: **0.4.4**
 - [Changelog](CHANGELOG.md)
 - [Linux packaging](packages/linux/README.md) · [macOS packaging](packages/macos/README.md) · [Windows packaging](packages/windows/README.md)
 
