@@ -9,7 +9,9 @@ description = "Native cross-platform desktop drive for Cloud"
 
 [dependencies]
 cloud-catalog.workspace = true
+blake3.workspace = true
 cloud-storage = { path = "../../crates/cloud-storage" }
 iced.workspace = true
+image.workspace = true
 rfd.workspace = true
 tokio.workspace = true

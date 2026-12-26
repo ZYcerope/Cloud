@@ -5,24 +5,29 @@
 //! an interrupted filesystem walk cannot erase the last complete snapshot.
 
 use std::{
+    collections::{BTreeMap, HashMap},
     fs,
-    path::{Path, PathBuf},
+    io::{BufReader, Read},
+    path::{Component, Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use thiserror::Error;
 use uuid::Uuid;
 
-pub const MAX_LIST_ENTRIES: usize = 2_000;
-const SCHEMA_VERSION: i64 = 1;
+pub const MAX_LIST_ENTRIES: usize = 500;
+const SCHEMA_VERSION: i64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CatalogView {
     All,
     Recent,
     Favorites,
+    Images,
+    Documents,
+    Media,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +41,7 @@ pub struct CatalogEntry {
     pub modified_unix_ms: u64,
     pub last_activity_unix_ms: u64,
     pub starred: bool,
+    pub duplicate_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,15 +80,17 @@ pub enum CatalogError {
 #[derive(Clone)]
 pub struct Catalog {
     connection: Arc<Mutex<Connection>>,
+    database_path: PathBuf,
 }
 
 impl Catalog {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, CatalogError> {
-        if let Some(parent) = path.as_ref().parent().filter(|p| !p.as_os_str().is_empty()) {
+        let database_path = path.as_ref().to_path_buf();
+        if let Some(parent) = database_path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)?;
         }
 
-        let connection = Connection::open(path)?;
+        let connection = Connection::open(&database_path)?;
         connection.busy_timeout(Duration::from_secs(3))?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
@@ -113,12 +121,76 @@ impl Catalog {
             CREATE INDEX IF NOT EXISTS idx_files_recent
                 ON files(last_activity_unix_ms DESC);
             CREATE INDEX IF NOT EXISTS idx_files_starred
-                ON files(starred, name COLLATE NOCASE);",
+                ON files(starred, name COLLATE NOCASE);
+
+            CREATE TABLE IF NOT EXISTS catalog_stats (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                file_count INTEGER NOT NULL DEFAULT 0,
+                folder_count INTEGER NOT NULL DEFAULT 0,
+                used_bytes INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE TRIGGER IF NOT EXISTS files_stats_insert
+            AFTER INSERT ON files
+            BEGIN
+                UPDATE catalog_stats SET
+                    file_count = file_count + CASE WHEN NEW.is_directory = 0 THEN 1 ELSE 0 END,
+                    folder_count = folder_count + CASE WHEN NEW.is_directory = 1 THEN 1 ELSE 0 END,
+                    used_bytes = used_bytes + CASE WHEN NEW.is_directory = 0 THEN NEW.size_bytes ELSE 0 END
+                WHERE id = 1;
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS files_stats_delete
+            AFTER DELETE ON files
+            BEGIN
+                UPDATE catalog_stats SET
+                    file_count = file_count - CASE WHEN OLD.is_directory = 0 THEN 1 ELSE 0 END,
+                    folder_count = folder_count - CASE WHEN OLD.is_directory = 1 THEN 1 ELSE 0 END,
+                    used_bytes = used_bytes - CASE WHEN OLD.is_directory = 0 THEN OLD.size_bytes ELSE 0 END
+                WHERE id = 1;
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS files_stats_update
+            AFTER UPDATE OF is_directory, size_bytes ON files
+            BEGIN
+                UPDATE catalog_stats SET
+                    file_count = file_count - CASE WHEN OLD.is_directory = 0 THEN 1 ELSE 0 END
+                                + CASE WHEN NEW.is_directory = 0 THEN 1 ELSE 0 END,
+                    folder_count = folder_count - CASE WHEN OLD.is_directory = 1 THEN 1 ELSE 0 END
+                                 + CASE WHEN NEW.is_directory = 1 THEN 1 ELSE 0 END,
+                    used_bytes = used_bytes
+                        - CASE WHEN OLD.is_directory = 0 THEN OLD.size_bytes ELSE 0 END
+                        + CASE WHEN NEW.is_directory = 0 THEN NEW.size_bytes ELSE 0 END
+                WHERE id = 1;
+            END;",
         )?;
+        let stats_created = connection.execute(
+            "INSERT OR IGNORE INTO catalog_stats (id, file_count, folder_count, used_bytes)
+             VALUES (1, 0, 0, 0)",
+            [],
+        )?;
+        if stats_created > 0 {
+            let (files, folders, bytes): (i64, i64, i64) = connection.query_row(
+                "SELECT
+                    COALESCE(SUM(CASE WHEN is_directory = 0 THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN is_directory = 1 THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN is_directory = 0 THEN size_bytes ELSE 0 END), 0)
+                 FROM files",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
+            connection.execute(
+                "UPDATE catalog_stats
+                 SET file_count = ?1, folder_count = ?2, used_bytes = ?3
+                 WHERE id = 1",
+                params![files, folders, bytes],
+            )?;
+        }
         connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
 
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
+            database_path,
         })
     }
 
@@ -128,9 +200,14 @@ impl Catalog {
         fs::create_dir_all(root.as_ref())?;
         let root = fs::canonicalize(root.as_ref())?;
         let generation = Uuid::new_v4().to_string();
-        let mut connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
-        let transaction =
-            connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+        // Use a dedicated connection so normal catalog reads are not held behind
+        // a filesystem walk. WAL readers keep seeing the last committed snapshot.
+        let mut connection = Connection::open(&self.database_path)?;
+        connection.busy_timeout(Duration::from_secs(10))?;
+        connection.pragma_update(None, "synchronous", "NORMAL")?;
+        connection.pragma_update(None, "cache_size", -1024_i64)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut insert = transaction.prepare_cached(
             "INSERT INTO files (
                 id, relative_path, parent_path, name, is_directory, size_bytes,
@@ -223,14 +300,28 @@ impl Catalog {
         view: CatalogView,
     ) -> Result<CatalogListing, CatalogError> {
         let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
-        let ordering = match view {
-            CatalogView::All => {
-                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE"
-            }
-            CatalogView::Recent => "last_activity_unix_ms DESC, name COLLATE NOCASE",
-            CatalogView::Favorites => {
-                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE"
-            }
+        let (ordering, type_filter) = match view {
+            CatalogView::All => (
+                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE",
+                "",
+            ),
+            CatalogView::Recent => ("last_activity_unix_ms DESC, name COLLATE NOCASE", ""),
+            CatalogView::Favorites => (
+                "CASE is_directory WHEN 1 THEN 0 ELSE 1 END, name COLLATE NOCASE",
+                "",
+            ),
+            CatalogView::Images => (
+                "name COLLATE NOCASE",
+                "AND is_directory = 0 AND (lower(name) LIKE '%.png' OR lower(name) LIKE '%.jpg' OR lower(name) LIKE '%.jpeg' OR lower(name) LIKE '%.webp' OR lower(name) LIKE '%.gif' OR lower(name) LIKE '%.bmp' OR lower(name) LIKE '%.tif' OR lower(name) LIKE '%.tiff' OR lower(name) LIKE '%.heic' OR lower(name) LIKE '%.svg')",
+            ),
+            CatalogView::Documents => (
+                "name COLLATE NOCASE",
+                "AND is_directory = 0 AND (lower(name) LIKE '%.pdf' OR lower(name) LIKE '%.doc' OR lower(name) LIKE '%.docx' OR lower(name) LIKE '%.odt' OR lower(name) LIKE '%.rtf' OR lower(name) LIKE '%.txt' OR lower(name) LIKE '%.md' OR lower(name) LIKE '%.pages' OR lower(name) LIKE '%.csv' OR lower(name) LIKE '%.xls' OR lower(name) LIKE '%.xlsx')",
+            ),
+            CatalogView::Media => (
+                "name COLLATE NOCASE",
+                "AND is_directory = 0 AND (lower(name) LIKE '%.mp4' OR lower(name) LIKE '%.mov' OR lower(name) LIKE '%.mkv' OR lower(name) LIKE '%.webm' OR lower(name) LIKE '%.avi' OR lower(name) LIKE '%.mp3' OR lower(name) LIKE '%.wav' OR lower(name) LIKE '%.flac' OR lower(name) LIKE '%.aac' OR lower(name) LIKE '%.ogg' OR lower(name) LIKE '%.m4a')",
+            ),
         };
         let sql = format!(
             "SELECT id, name, relative_path, parent_path, is_directory, size_bytes,
@@ -240,20 +331,191 @@ impl Catalog {
                AND (?2 = '' OR instr(lower(name), lower(?2)) > 0)
                AND (?3 = 0 OR last_activity_unix_ms > 0)
                AND (?4 = 0 OR starred = 1)
+               {type_filter}
              ORDER BY {ordering}
              LIMIT ?5"
         );
         let mut statement = connection.prepare(&sql)?;
-        let recent = if view == CatalogView::Recent { 1_i64 } else { 0_i64 };
-        let favorites = if view == CatalogView::Favorites { 1_i64 } else { 0_i64 };
+        let recent = if view == CatalogView::Recent {
+            1_i64
+        } else {
+            0_i64
+        };
+        let favorites = if view == CatalogView::Favorites {
+            1_i64
+        } else {
+            0_i64
+        };
         let rows = statement.query_map(
-            params![parent_path, query.trim(), recent, favorites, MAX_LIST_ENTRIES as i64 + 1],
+            params![
+                parent_path,
+                query.trim(),
+                recent,
+                favorites,
+                MAX_LIST_ENTRIES as i64 + 1
+            ],
             row_to_entry,
         )?;
         let mut entries = rows.collect::<Result<Vec<_>, _>>()?;
         let truncated = entries.len() > MAX_LIST_ENTRIES;
         entries.truncate(MAX_LIST_ENTRIES);
         Ok(CatalogListing { entries, truncated })
+    }
+
+    /// Inserts or updates one filesystem entry without walking the rest of the vault.
+    /// The caller should pass a normalized vault-relative path.
+    pub fn upsert_path(
+        &self,
+        root: impl AsRef<Path>,
+        relative_path: &str,
+    ) -> Result<bool, CatalogError> {
+        let relative = Path::new(relative_path);
+        if relative.as_os_str().is_empty()
+            || relative
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_)))
+        {
+            return Ok(false);
+        }
+
+        let root = fs::canonicalize(root.as_ref())?;
+        let candidate = root.join(relative);
+        let link_metadata = match fs::symlink_metadata(&candidate) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error.into()),
+        };
+        let file_type = link_metadata.file_type();
+        if file_type.is_symlink() || (!file_type.is_file() && !file_type.is_dir()) {
+            return Ok(false);
+        }
+
+        let canonical = fs::canonicalize(&candidate)?;
+        if !canonical.starts_with(&root) {
+            return Ok(false);
+        }
+        let metadata = fs::metadata(&canonical)?;
+        let relative_path = normalize_path(relative);
+        let parent_path = relative.parent().map(normalize_path).unwrap_or_default();
+        let name = relative
+            .file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let is_directory = metadata.is_dir();
+        let size_bytes = if is_directory { 0 } else { metadata.len() };
+        let modified_unix_ms = metadata
+            .modified()
+            .ok()
+            .and_then(|value| value.duration_since(UNIX_EPOCH).ok())
+            .map(|value| value.as_millis().min(i64::MAX as u128) as u64)
+            .unwrap_or_default();
+
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        connection.execute(
+            "INSERT INTO files (
+                id, relative_path, parent_path, name, is_directory, size_bytes,
+                modified_unix_ms, scan_generation
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'mutation')
+             ON CONFLICT(relative_path) DO UPDATE SET
+                parent_path = excluded.parent_path,
+                name = excluded.name,
+                is_directory = excluded.is_directory,
+                size_bytes = excluded.size_bytes,
+                modified_unix_ms = excluded.modified_unix_ms",
+            params![
+                Uuid::new_v4().to_string(),
+                relative_path,
+                parent_path,
+                name,
+                if is_directory { 1_i64 } else { 0_i64 },
+                size_bytes.min(i64::MAX as u64) as i64,
+                modified_unix_ms.min(i64::MAX as u64) as i64,
+            ],
+        )?;
+        Ok(true)
+    }
+
+    /// Indexes one restored folder subtree without scanning unrelated vault paths.
+    pub fn upsert_subtree(
+        &self,
+        root: impl AsRef<Path>,
+        relative_path: &str,
+    ) -> Result<usize, CatalogError> {
+        let root = fs::canonicalize(root.as_ref())?;
+        let relative = Path::new(relative_path);
+        if relative.as_os_str().is_empty()
+            || relative
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_)))
+        {
+            return Ok(0);
+        }
+
+        let first = root.join(relative);
+        let metadata = fs::symlink_metadata(&first)?;
+        if metadata.file_type().is_symlink() || (!metadata.is_file() && !metadata.is_dir()) {
+            return Ok(0);
+        }
+        let canonical = fs::canonicalize(&first)?;
+        if !canonical.starts_with(&root) {
+            return Ok(0);
+        }
+
+        let mut stack = vec![relative.to_path_buf()];
+        let mut indexed = 0usize;
+        while let Some(current) = stack.pop() {
+            let candidate = root.join(&current);
+            let metadata = match fs::symlink_metadata(&candidate) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            let file_type = metadata.file_type();
+            if file_type.is_symlink() || (!file_type.is_file() && !file_type.is_dir()) {
+                continue;
+            }
+
+            let normalized = normalize_path(&current);
+            if self.upsert_path(&root, &normalized)? {
+                indexed += 1;
+            }
+            if file_type.is_dir() {
+                for entry in fs::read_dir(&candidate)? {
+                    let entry = entry?;
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if name.is_empty() || name.ends_with(".partial") || name == ".cloud" {
+                        continue;
+                    }
+                    let child_type = entry.file_type()?;
+                    if child_type.is_symlink() || (!child_type.is_file() && !child_type.is_dir()) {
+                        continue;
+                    }
+                    stack.push(current.join(name));
+                }
+            }
+        }
+        Ok(indexed)
+    }
+
+    /// Removes a file or folder and every catalog entry below its path.
+    pub fn remove_prefix(&self, relative_path: &str) -> Result<usize, CatalogError> {
+        let path = relative_path.trim_matches('/');
+        if path.is_empty()
+            || Path::new(path)
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_)))
+        {
+            return Ok(0);
+        }
+
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let removed = connection.execute(
+            "DELETE FROM files
+             WHERE relative_path = ?1
+                OR substr(relative_path, 1, length(?1) + 1) = ?1 || '/'",
+            params![path],
+        )?;
+        Ok(removed)
     }
 
     pub fn set_starred(&self, path: &str, starred: bool) -> Result<bool, CatalogError> {
@@ -284,8 +546,7 @@ impl Catalog {
         }
 
         let mut connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
-        let transaction =
-            connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut statement = transaction.prepare(
             "SELECT relative_path FROM files
              WHERE relative_path = ?1
@@ -319,14 +580,139 @@ impl Catalog {
         Ok(())
     }
 
+    /// Finds exact-content duplicates using a size prefilter and streaming BLAKE3 hashes.
+    /// Candidate bytes are read in a fixed 1 MiB buffer and never loaded into memory at once.
+    pub fn duplicate_listing(
+        &self,
+        root: impl AsRef<Path>,
+        query: &str,
+    ) -> Result<CatalogListing, CatalogError> {
+        let root = fs::canonicalize(root.as_ref())?;
+        let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
+        let mut statement = connection.prepare(
+            "SELECT id, name, relative_path, parent_path, is_directory, size_bytes,
+                    modified_unix_ms, last_activity_unix_ms, starred
+             FROM files
+             WHERE is_directory = 0
+               AND (?1 = '' OR instr(lower(name), lower(?1)) > 0)
+             ORDER BY size_bytes DESC, name COLLATE NOCASE",
+        )?;
+        let rows = statement.query_map(params![query.trim()], row_to_entry)?;
+        let mut by_size: BTreeMap<u64, Vec<CatalogEntry>> = BTreeMap::new();
+        for row in rows {
+            let entry = row?;
+            by_size.entry(entry.size_bytes).or_default().push(entry);
+        }
+        drop(statement);
+        drop(connection);
+
+        let mut duplicates = Vec::new();
+        let mut buffer = vec![0_u8; 1024 * 1024];
+
+        for (_size, candidates) in by_size {
+            if candidates.len() < 2 {
+                continue;
+            }
+
+            let mut by_digest: HashMap<String, Vec<CatalogEntry>> = HashMap::new();
+            for entry in candidates {
+                let candidate = root.join(&entry.relative_path);
+                let Ok(link_metadata) = fs::symlink_metadata(&candidate) else {
+                    continue;
+                };
+                if link_metadata.file_type().is_symlink() || !link_metadata.is_file() {
+                    continue;
+                }
+
+                let Ok(canonical) = fs::canonicalize(&candidate) else {
+                    continue;
+                };
+                if !canonical.starts_with(&root) {
+                    continue;
+                }
+
+                let Ok(before) = fs::metadata(&canonical) else {
+                    continue;
+                };
+                if !before.is_file() || before.len() != entry.size_bytes {
+                    continue;
+                }
+                let before_modified = before
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|time| time.as_nanos());
+
+                let Ok(file) = fs::File::open(&canonical) else {
+                    continue;
+                };
+                let mut reader = BufReader::with_capacity(1024 * 1024, file);
+                let mut hasher = blake3::Hasher::new();
+                let mut failed = false;
+                loop {
+                    match reader.read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(read) => {
+                            hasher.update(&buffer[..read]);
+                        }
+                        Err(_) => {
+                            failed = true;
+                            break;
+                        }
+                    }
+                }
+                if failed {
+                    continue;
+                }
+
+                let Ok(after) = fs::metadata(&canonical) else {
+                    continue;
+                };
+                let after_modified = after
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|time| time.as_nanos());
+                if after.len() != before.len() || after_modified != before_modified {
+                    continue;
+                }
+
+                by_digest
+                    .entry(hasher.finalize().to_hex().to_string())
+                    .or_default()
+                    .push(entry);
+            }
+
+            for mut group in by_digest.into_values().filter(|group| group.len() > 1) {
+                let copies = group.len();
+                for entry in &mut group {
+                    entry.duplicate_count = copies;
+                }
+                duplicates.extend(group);
+            }
+        }
+
+        duplicates.sort_by(|left, right| {
+            right
+                .duplicate_count
+                .cmp(&left.duplicate_count)
+                .then_with(|| right.size_bytes.cmp(&left.size_bytes))
+                .then_with(|| left.relative_path.cmp(&right.relative_path))
+        });
+        let truncated = duplicates.len() > MAX_LIST_ENTRIES;
+        duplicates.truncate(MAX_LIST_ENTRIES);
+        Ok(CatalogListing {
+            entries: duplicates,
+            truncated,
+        })
+    }
+
     pub fn stats(&self) -> Result<CatalogStats, CatalogError> {
         let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
         let (files, folders, bytes): (i64, i64, i64) = connection.query_row(
-            "SELECT
-                COALESCE(SUM(CASE WHEN is_directory = 0 THEN 1 ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN is_directory = 1 THEN 1 ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN is_directory = 0 THEN size_bytes ELSE 0 END), 0)
-             FROM files",
+            "SELECT file_count, folder_count, used_bytes
+             FROM catalog_stats
+             WHERE id = 1",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
@@ -366,6 +752,7 @@ fn row_to_entry(row: &Row<'_>) -> rusqlite::Result<CatalogEntry> {
         modified_unix_ms: modified.max(0) as u64,
         last_activity_unix_ms: last_used.max(0) as u64,
         starred: row.get::<_, i64>(8)? != 0,
+        duplicate_count: 0,
     })
 }
 
@@ -406,7 +793,7 @@ pub fn default_catalog_path() -> PathBuf {
 
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        return std::env::var_os("XDG_DATA_HOME")
+        std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .or_else(|| {
                 std::env::var_os("HOME")
@@ -415,7 +802,7 @@ pub fn default_catalog_path() -> PathBuf {
             })
             .unwrap_or_else(std::env::temp_dir)
             .join("Cloud")
-            .join("catalog.sqlite3");
+            .join("catalog.sqlite3")
     }
 
     #[cfg(not(any(unix, target_os = "windows")))]
@@ -480,9 +867,7 @@ mod tests {
         let favorites = catalog
             .list(None, "", CatalogView::Favorites)
             .expect("favorites");
-        let recent = catalog
-            .list(None, "", CatalogView::Recent)
-            .expect("recent");
+        let recent = catalog.list(None, "", CatalogView::Recent).expect("recent");
         assert_eq!(favorites.entries[0].name, "brief.md");
         assert_eq!(recent.entries[0].last_activity_unix_ms, 1234);
     }
@@ -499,12 +884,8 @@ mod tests {
         catalog.scan_root(&root).expect("first scan");
         fs::remove_file(file).expect("remove source");
         catalog.scan_root(&root).expect("second scan");
-        assert!(catalog
-            .get("remove-me.txt")
-            .expect("lookup")
-            .is_none());
+        assert!(catalog.get("remove-me.txt").expect("lookup").is_none());
     }
-
 
     #[test]
     fn rename_preserves_favorites_and_recent_activity() {
@@ -525,11 +906,81 @@ mod tests {
         catalog
             .rename_prefix("before", "after")
             .expect("rename catalog path");
-        let renamed = catalog.get("after/notes.md").expect("query").expect("entry");
+        let renamed = catalog
+            .get("after/notes.md")
+            .expect("query")
+            .expect("entry");
         assert!(renamed.starred);
         assert_eq!(renamed.last_activity_unix_ms, 9876);
         assert_eq!(renamed.parent_path, "after");
         assert!(catalog.get("before/notes.md").expect("query").is_none());
+    }
+
+    #[test]
+    fn smart_collections_filter_by_file_type() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(&root).expect("vault");
+        fs::write(root.join("photo.png"), b"image").expect("image");
+        fs::write(root.join("report.pdf"), b"document").expect("document");
+        fs::write(root.join("movie.mp4"), b"media").expect("media");
+        fs::write(root.join("archive.zip"), b"other").expect("archive");
+
+        let catalog = Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog");
+        catalog.scan_root(&root).expect("scan");
+
+        assert_eq!(
+            catalog
+                .list(None, "", CatalogView::Images)
+                .expect("images")
+                .entries[0]
+                .name,
+            "photo.png"
+        );
+        assert_eq!(
+            catalog
+                .list(None, "", CatalogView::Documents)
+                .expect("documents")
+                .entries[0]
+                .name,
+            "report.pdf"
+        );
+        assert_eq!(
+            catalog
+                .list(None, "", CatalogView::Media)
+                .expect("media")
+                .entries[0]
+                .name,
+            "movie.mp4"
+        );
+    }
+
+    #[test]
+    fn duplicate_detection_groups_exact_content_with_size_prefilter() {
+        let temporary = tempfile::tempdir().expect("temp dir");
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(&root).expect("vault");
+        fs::write(root.join("first.bin"), b"same content").expect("first");
+        fs::write(root.join("second.bin"), b"same content").expect("second");
+        fs::write(root.join("different.bin"), b"other file!").expect("different");
+
+        let catalog = Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog");
+        catalog.scan_root(&root).expect("scan");
+
+        let duplicates = catalog.duplicate_listing(&root, "").expect("duplicates");
+        assert_eq!(duplicates.entries.len(), 2);
+        assert!(
+            duplicates
+                .entries
+                .iter()
+                .all(|entry| entry.duplicate_count == 2)
+        );
+        assert!(
+            duplicates
+                .entries
+                .iter()
+                .all(|entry| entry.name != "different.bin")
+        );
     }
 
     #[test]
@@ -543,10 +994,150 @@ mod tests {
         let catalog =
             Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog opens");
         catalog.scan_root(&root).expect("scan");
-        let listing = catalog
-            .list(Some(""), "", CatalogView::All)
-            .expect("list");
+        let listing = catalog.list(Some(""), "", CatalogView::All).expect("list");
         assert_eq!(listing.entries.len(), MAX_LIST_ENTRIES);
         assert!(listing.truncated);
+    }
+    #[test]
+    fn targeted_catalog_mutations_upsert_and_remove_subtrees() {
+        let temporary = tempfile::tempdir().expect("temporary directory");
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(root.join("Projects")).expect("project directory");
+        fs::write(root.join("Projects/plan.md"), b"first").expect("file");
+
+        let database = temporary.path().join("catalog.sqlite3");
+        let catalog = Catalog::open(&database).expect("catalog opens");
+        assert!(
+            catalog
+                .upsert_path(&root, "Projects")
+                .expect("folder indexes")
+        );
+        assert!(
+            catalog
+                .upsert_path(&root, "Projects/plan.md")
+                .expect("file indexes")
+        );
+
+        let listing = catalog
+            .list(Some("Projects"), "", CatalogView::All)
+            .expect("folder listing");
+        assert_eq!(listing.entries.len(), 1);
+        assert_eq!(listing.entries[0].name, "plan.md");
+        assert_eq!(listing.entries[0].size_bytes, 5);
+        assert_eq!(
+            catalog.stats().expect("stats"),
+            CatalogStats {
+                file_count: 1,
+                folder_count: 1,
+                used_bytes: 5,
+            }
+        );
+
+        fs::write(root.join("Projects/plan.md"), b"updated content").expect("file updated");
+        catalog
+            .upsert_path(&root, "Projects/plan.md")
+            .expect("file metadata refreshes");
+        let listing = catalog
+            .list(Some("Projects"), "", CatalogView::All)
+            .expect("updated folder listing");
+        assert_eq!(listing.entries[0].size_bytes, 15);
+        assert_eq!(catalog.stats().expect("updated stats").used_bytes, 15);
+
+        assert_eq!(
+            catalog.remove_prefix("Projects").expect("subtree removed"),
+            2
+        );
+        let listing = catalog
+            .list(None, "", CatalogView::All)
+            .expect("empty catalog listing");
+        assert!(listing.entries.is_empty());
+        assert_eq!(
+            catalog.stats().expect("empty stats"),
+            CatalogStats::default()
+        );
+    }
+
+    #[test]
+    fn upgrades_legacy_catalog_and_backfills_stats() {
+        let temporary = tempfile::tempdir().expect("temporary directory");
+        let database = temporary.path().join("catalog.sqlite3");
+        {
+            let connection = Connection::open(&database).expect("legacy database opens");
+            connection
+                .execute_batch(
+                    "CREATE TABLE files (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        relative_path TEXT NOT NULL UNIQUE,
+                        parent_path TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        is_directory INTEGER NOT NULL,
+                        size_bytes INTEGER NOT NULL DEFAULT 0,
+                        modified_unix_ms INTEGER NOT NULL DEFAULT 0,
+                        last_activity_unix_ms INTEGER NOT NULL DEFAULT 0,
+                        starred INTEGER NOT NULL DEFAULT 0,
+                        scan_generation TEXT NOT NULL
+                    );
+                    INSERT INTO files (
+                        id, relative_path, parent_path, name, is_directory,
+                        size_bytes, scan_generation
+                    ) VALUES ('legacy', 'legacy.txt', '', 'legacy.txt', 0, 7, 'old');
+                    PRAGMA user_version = 1;",
+                )
+                .expect("legacy schema created");
+        }
+
+        let catalog = Catalog::open(&database).expect("legacy catalog upgrades");
+        assert_eq!(
+            catalog.stats().expect("migrated stats"),
+            CatalogStats {
+                file_count: 1,
+                folder_count: 0,
+                used_bytes: 7,
+            }
+        );
+
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(&root).expect("vault created");
+        fs::write(root.join("new.txt"), b"new").expect("new file");
+        catalog
+            .upsert_path(&root, "new.txt")
+            .expect("new path indexed");
+        assert_eq!(
+            catalog.stats().expect("stats after mutation"),
+            CatalogStats {
+                file_count: 2,
+                folder_count: 0,
+                used_bytes: 10,
+            }
+        );
+    }
+
+    #[test]
+    fn indexes_restored_folder_subtrees_without_following_symlinks() {
+        let temporary = tempfile::tempdir().expect("temporary directory");
+        let root = temporary.path().join("vault");
+        fs::create_dir_all(root.join("Restored/nested")).expect("nested directories");
+        fs::write(root.join("Restored/nested/note.txt"), b"restore").expect("file");
+        let catalog = Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog");
+
+        assert_eq!(
+            catalog
+                .upsert_subtree(&root, "Restored")
+                .expect("subtree indexing"),
+            3
+        );
+        let listing = catalog
+            .list(Some("Restored/nested"), "", CatalogView::All)
+            .expect("nested listing");
+        assert_eq!(listing.entries.len(), 1);
+        assert_eq!(listing.entries[0].name, "note.txt");
+        assert_eq!(
+            catalog.stats().expect("stats"),
+            CatalogStats {
+                file_count: 1,
+                folder_count: 2,
+                used_bytes: 7,
+            }
+        );
     }
 }

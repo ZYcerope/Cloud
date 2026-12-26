@@ -4,7 +4,7 @@
 
 Cloud optimizes for stable latency, bounded memory and predictable throughput rather than a single synthetic maximum.
 
-No claim that Cloud is faster than iCloud, Windows Explorer or another file manager is made until equivalent workloads are measured on equivalent hardware.
+No comparative speed claim is made until equivalent workloads are measured on equivalent hardware.
 
 ## Current choices
 
@@ -13,7 +13,7 @@ No claim that Cloud is faster than iCloud, Windows Explorer or another file mana
 | Tokio asynchronous file operations | Keeps disk work away from immediate UI updates | Async task overhead must be bounded |
 | SQLite WAL | Allows readers while writes are appended to the WAL | Requires checkpoint policy and disk-space monitoring |
 | Indexed parent/name lookup | Fast folder views and name search without reading file bodies | Full-text and locale-aware search may need a dedicated index later |
-| 2,000-entry catalog snapshots | Bounds metadata allocations and UI layout work | Huge folders need paging/virtualization |
+| 500-entry catalog snapshots | Bounds metadata allocations and UI layout work | Huge folders need paging/virtualization |
 | Blocking worker for scans/SQLite | Avoids blocking the Iced update loop | Worker scheduling and cancellation must be measured |
 | 1 MiB checksum buffer | Keeps whole-file hashing memory constant | May not be optimal for every storage device |
 | 8 MiB initial transfer chunk | Tuning baseline for future remote transfers | Needs measurement across networks |
@@ -24,9 +24,11 @@ No claim that Cloud is faster than iCloud, Windows Explorer or another file mana
 
 ## Catalog behavior
 
-The catalog stores names, paths, timestamps, sizes, flags and stable IDs only. It never stores file contents. Startup reconciliation walks the vault and commits a new metadata generation in one SQLite transaction. Navigation, search, Favorites and Recents query the metadata database without re-reading file bodies.
+The catalog stores names, paths, timestamps, sizes, flags and stable IDs only. It never stores file contents. An explicit full scan walks the vault and commits a new metadata generation in one SQLite transaction. Navigation, search, Favorites and Recents query the metadata database without re-reading file bodies. Startup opens the last committed catalog snapshot without forcing a full disk walk. Explicit Refresh runs reconciliation on a separate SQLite connection, so ordinary catalog reads keep using the prior WAL snapshot while the scan is in progress. File imports, folder creation, rename, trash and restore operations update only affected catalog paths. Folder restores re-index only the restored subtree. File/folder/byte statistics are maintained by SQLite triggers, so displaying storage totals is a constant-time row read rather than a full-table aggregate.
 
-A full scan is intentionally performed at startup and after file mutations or explicit refresh. Filesystem watcher-based incremental reconciliation is not included yet, so scan latency on very large vaults must be measured before promising instant background indexing.
+Startup opens the last committed snapshot, then schedules a delayed reconciliation on a blocking worker after the first view has rendered. Explicit Refresh can request another reconciliation. Filesystem watcher-based reconciliation is not included yet; changes made outside the application are picked up by the startup scan or a manual refresh. Search input is debounced and older asynchronous results are discarded when a newer view request supersedes them.
+
+Smart collections are SQL-filtered views over indexed file names and do not read file bodies. Duplicate detection is on-demand: it groups by file size first, then streams same-size candidates through BLAKE3 with a 1 MiB buffer. It does not retain a persistent hash index, so the first scan over large candidate sets can be CPU- and I/O-intensive. Opening the Duplicates section does not start hashing. A user-triggered scan runs in a blocking worker, and the last result is filtered locally while searching. Text preview reads at most 8 KiB for the detail panel, while the storage layer enforces a 32 KiB hard cap. Raster thumbnails support JPEG, PNG, WebP, GIF and BMP, reject source files above 32 MiB or 20 megapixels, cap the decoder allocation budget and keep at most 256 cached thumbnails, each no larger than 512 KiB. Local version snapshots are explicit copies and consume disk space; per-file retention is capped at 25 snapshots in this milestone.
 
 ## Benchmark protocol
 
@@ -37,7 +39,7 @@ Do not compare a warm page-cache read against a cold physical read. Do not publi
 ## Required benchmark groups
 
 1. Small-file enumeration (1k / 10k / 100k entries).
-2. Full catalog scan (1k / 10k / 100k entries).
+2. Full catalog scan (1k / 10k / 100k entries), including concurrent read latency during reconciliation.
 3. Search query latency with different vault sizes.
 4. Directory rendering (100 / 1k / 2k visible items).
 5. Sequential streamed import and read (1 GiB / 10 GiB test data).
@@ -45,6 +47,9 @@ Do not compare a warm page-cache read against a cold physical read. Do not publi
 7. Hash throughput for BLAKE3 versus baseline.
 8. Memory stability under long-running transfers.
 9. UI frame pacing during indexing and background transfer.
+10. Duplicate scan duration by candidate count and size distribution.
+11. Snapshot copy/restore latency and disk-space overhead.
+12. Thumbnail generation latency, decoder memory and cache hit ratio.
 
 ## Memory budget
 
@@ -54,7 +59,7 @@ The transfer engine should use a bounded number of chunk buffers. A useful upper
 
 For example, four 8 MiB chunks reserve roughly 32 MiB before the rest of the process. Concurrency must be configured, not inferred from file count.
 
-The catalog caps result snapshots at 2,000 rows and configures a modest SQLite page cache. The vault file contents are not loaded to paint a list row. A cap is a safety bound, not a substitute for virtualized rendering when very large folders become a supported workload.
+The catalog caps result snapshots at 500 rows and configures a modest SQLite page cache. The vault file contents are not loaded to paint a list row. A cap is a safety bound, not a substitute for virtualized rendering when very large folders become a supported workload.
 
 ## Tooling
 

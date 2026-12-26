@@ -58,6 +58,14 @@ A rename updates the path prefix in the same metadata catalog so directory desce
 
 The local vault owns filesystem paths. Imports use bounded streaming copy through a temporary sibling and install the destination only after writing completes. Existing destinations are rejected instead of silently overwritten. Directory enumeration skips symlinks and limits a snapshot to 2,000 entries. Empty directories can be removed, while non-empty directories are deliberately preserved.
 
+## Recoverable local trash
+
+Deleted items are moved into the vault's hidden `.cloud/trash` directory. A UUID-named sidecar stores the original vault-relative path; it is not mixed into the normal catalog scan. Restore validates the stored path, recreates a missing parent directory when needed, and refuses to overwrite an existing destination. Permanent deletion removes files or empty directories only. Trash stays on the same device and is not a backup.
+
+## Local previews, snapshots and duplicate scans
+
+Text preview uses a bounded prefix read and is rendered as inert UTF-8 text. It does not execute HTML, scripts or embedded content. Raster image thumbnails are generated on demand in a hidden `.cloud/thumbnails` cache, keyed by path, file size and modification time. Source size, dimensions, decoder allocation and cached entry count are bounded. A local version snapshot is a UUID-addressed copy in the hidden `.cloud/versions` directory with sidecar metadata; the catalog does not index its bytes. Restore first snapshots the currently materialized file, stages the chosen revision in a temporary sibling and then replaces the destination with rollback on failed rename. Snapshot retention is bounded per file. Exact duplicate detection prefilters by file size and hashes candidates through a fixed-size buffer; it is an on-demand local scan, not a persistent or background hash index.
+
 ## Future sync data path
 
 ### Upload
@@ -77,7 +85,7 @@ The local vault owns filesystem paths. Imports use bounded streaming copy throug
 4. Flush the completed temporary file.
 5. Rename it into the vault only after verification.
 
-These remote steps are future architecture, not implemented 0.3.0 behavior.
+These remote steps are future architecture, not implemented 0.4.1 behavior.
 
 ## Concurrency policy
 
@@ -92,7 +100,7 @@ These remote steps are future architecture, not implemented 0.3.0 behavior.
 
 - The desktop is a usable local drive, not yet a hosted cloud service.
 - Filesystem reconciliation is scan-based, not watcher-driven incremental indexing.
-- File content previews, thumbnails and virtualized large-directory rendering are not implemented.
+- Text preview is limited to a small UTF-8 prefix; PDF and video previews, video thumbnails and virtualized large-directory rendering are not implemented.
 - The server is still a health/status shell; authentication, remote metadata, object storage and remote transfer routes are absent.
 - SQLite metadata is local and is not encrypted by the application.
 

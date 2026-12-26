@@ -2,9 +2,9 @@
 
 ## Status
 
-Cloud 0.3.0 is a local-drive engineering milestone, not a hosted multi-user service. The desktop stores file contents in a per-user local vault and file metadata in a per-user SQLite database. The standalone HTTP service exposes health/status diagnostics only.
+Cloud 0.4.1 is a local-drive engineering milestone, not a hosted multi-user service. The desktop stores file contents, trash and version snapshots in a per-user local vault and file metadata in a per-user SQLite database. The standalone HTTP service exposes health/status diagnostics only.
 
-Do not bind the preview service to a public interface or expose it directly to the internet. No account authentication, remote object upload, sharing permissions or production authorization layer exists.
+Do not bind the diagnostics service to a public interface or expose it directly to the internet. No account authentication, remote object upload, sharing permissions or production authorization layer exists.
 
 ## Current safeguards
 
@@ -14,9 +14,14 @@ Do not bind the preview service to a public interface or expose it directly to t
 - Parent directories are canonicalized and checked against the vault root before writes and file operations.
 - Imports reject existing destinations to avoid accidental overwrite.
 - File imports use temporary siblings, bounded streaming copy, flush and final rename.
-- Deletion of directories is non-recursive; non-empty folders are preserved.
+- The standard Delete action moves items into a hidden local trash directory and records the original relative path for restoration.
+- Restore rejects an existing destination instead of overwriting it.
+- Permanent deletion from the trash is non-recursive; non-empty folders are preserved.
+- The local trash and local version snapshots are on the same device and are not backups.
+- Text preview reads a bounded prefix only; HTML and scripts are shown as text and are never executed.
+- Duplicate detection uses file size as a prefilter and streams candidate content through BLAKE3 using a fixed 1 MiB buffer.
 - Catalog reconciliation commits complete generations transactionally. A failed scan does not delete the last known-good metadata snapshot.
-- Database statements are parameterized; the application does not concatenate user search strings into SQL syntax.
+- Database statements are parameterized; user search strings are not concatenated into SQL syntax.
 - The sync command queue is bounded.
 
 ## Important limitations
@@ -25,7 +30,7 @@ The local vault and metadata catalog are intended for the application's per-user
 
 The SQLite catalog is not encrypted by the application. Filesystem permissions provided by the operating system protect the per-user directory. Do not store data in a shared or untrusted account profile.
 
-Checksums detect content changes and transfer corruption; they do not encrypt data or authenticate a sender.
+Checksums detect content changes and transfer corruption; they do not encrypt data or authenticate a sender. Local snapshots do not protect against disk failure, device theft or destructive malware running as the same user.
 
 ## Required before remote sync
 
@@ -39,6 +44,8 @@ Checksums detect content changes and transfer corruption; they do not encrypt da
 - Immutable version identifiers and conflict-safe mutations.
 - Audit events for device, sharing and permission changes.
 - Dependency scanning, fuzzing, penetration testing and independent review.
+
+Subscriptions must be verified on the server with signed payment-provider webhooks. A client must never self-assert a paid entitlement or gain storage rights from a local preference.
 
 ## Data handling
 

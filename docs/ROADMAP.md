@@ -1,6 +1,6 @@
 # Roadmap
 
-Milestones are targets, not promises. A feature is complete only when implementation, tests and documentation exist.
+Milestones are targets, not promises. A feature is complete only when its implementation, tests and documentation exist. Cloud is local-first today; future remote infrastructure is not represented as working sync.
 
 ## 0.1.x — engineering foundation
 
@@ -32,41 +32,91 @@ Milestones are targets, not promises. A feature is complete only when implementa
 - [x] Run scans and database operations away from UI updates
 - [x] Storage usage summary and bounded catalog snapshots
 
-## 0.4 — incremental local sync foundation
+## 0.4.0 — desktop experience and recoverable local trash
 
-- [ ] Native filesystem watcher adapters
-- [ ] Debounced reconciliation and missed-event recovery scans
-- [ ] Durable local mutation journal
-- [ ] Thumbnail cache with explicit memory/disk budgets
-- [ ] File previews and virtualized large-directory rendering
-- [ ] Keyboard navigation, accessibility and localization pass
+- [x] White desktop canvas and refined navigation hierarchy
+- [x] Recoverable Recently Deleted with path-preserving restore
+- [x] Collision-safe restore and guarded permanent deletion
+- [x] File-type icon artwork and sidebar navigation
 
-## 0.5 — private multi-device sync
+## 0.4.1 — personal library intelligence
+
+- [x] Original blue-only Cloud mark and blue-white design system
+- [x] Tabler Outline icons with MIT license notice included
+- [x] Smart Images, Documents and Media collections
+- [x] On-demand exact-content duplicate detection using streamed BLAKE3 hashes
+- [x] Bounded UTF-8 text preview
+- [x] Manual local version snapshots with restore and capped per-file retention
+- [x] On-demand raster thumbnails for JPEG, PNG, WebP, GIF and BMP with a bounded cache
+- [x] CI workflow for capturing the real app in landscape and uploading demo artifacts
+- [ ] Cross-platform visual regression baselines and accessibility review
+
+## 0.4.2 — performance and interface refinement
+
+- [x] Show the last committed catalog immediately, then reconcile in a delayed background worker
+- [x] Run full filesystem reconciliation through a separate WAL connection
+- [x] Update catalog metadata per path after imports, folder creation, rename, trash and restore
+- [x] Debounce search and ignore stale asynchronous results
+- [x] Cache reusable SVG handles and cap visible catalog snapshots at 500 entries
+- [x] Maintain file/folder/byte counters through SQLite triggers
+- [x] Re-index restored folders without scanning unrelated vault paths
+- [ ] Publish real desktop showcase GIFs and a 4K landscape screenshot
+- [ ] Replace temporary bundled icon artwork with approved Color-style SVG assets after a valid SVG license/source is supplied
+- [ ] Record benchmark baselines for startup time, scan time, search p95, import throughput and peak RSS
+
+## 0.5 — fast media library and resilient local changes
+
+- [ ] Video thumbnail generation with a bounded disk cache
+- [ ] Native filesystem watcher adapters (notify hints, not source of truth)
+- [ ] Debounced reconciliation with periodic missed-event recovery
+- [ ] Durable local mutation journal and crash-recovery tests
+- [ ] Automatic snapshot-on-change policy with retention and disk quota controls
+- [ ] Virtualized large-directory rendering and cursor-based catalog pagination
+- [ ] PDF/image/video preview adapters that never execute untrusted content
+- [ ] Keyboard navigation, screen-reader labels and localization pass
+- [ ] Persistent hash cache invalidated by file identity/size/mtime changes
+
+## 0.6 — private multi-device sync foundation
 
 - [ ] Versioned account and authentication protocol
-- [ ] Device enrollment, naming and revocation
-- [ ] Remote metadata store and change cursor
-- [ ] S3-compatible immutable object storage adapter
+- [ ] Device enrollment, naming, session renewal and revocation
+- [ ] Server metadata store, revision log and per-device change cursor
+- [ ] S3-compatible immutable object-storage adapter
 - [ ] Resumable, idempotent multipart upload/download sessions
-- [ ] Content-addressed object deduplication
-- [ ] Transfer retry, cancellation, pause and resume
-- [ ] Conflict detection, version history and tombstones
-- [ ] TLS, scoped authorization, quotas and abuse controls
+- [ ] Content-addressed object storage and cross-device transfer deduplication
+- [ ] Bounded transfer scheduler with retry, cancellation, pause and resume
+- [ ] Conflict preservation, user-directed resolution, version history and tombstones
+- [ ] TLS, scoped authorization, quotas, rate limits and abuse controls
+- [ ] Offline/online integration tests using two or more independent clients
 
-## 0.6 — collaboration
+## 0.7 — account ecosystem and collaboration
 
-- [ ] Shared folders and scoped permissions
-- [ ] Link sharing with expiry and revocation
-- [ ] Activity history and audit events
-- [ ] Quotas and storage management
+- [ ] Shared folders with roles and scoped permissions
+- [ ] Link sharing with expiry, password policy and revocation
+- [ ] Activity history and security audit events
+- [ ] Storage quotas and transparent usage reporting
+- [ ] Admin/device management and account export
+- [ ] Cross-platform setup, restore and migration experience
+
+## 0.8 — subscriptions and hosted operations
+
+- [ ] Define free and paid storage tiers only after realistic infrastructure cost modelling
+- [ ] Integrate a payment provider and signed, server-verified subscription webhooks
+- [ ] Entitlement service and grace-period handling; never trust client-side plan flags
+- [ ] Usage metering, invoice/receipt support, cancellation and account deletion flows
+- [ ] Abuse prevention, support tooling, retention and regional data policies
+- [ ] Backups, restore drills, monitoring, incident response and SLOs
+
+Subscriptions depend on a functioning hosted sync service, storage accounting, security review and operational support. Billing is not a substitute for implementing sync.
 
 ## 1.0 — production readiness
 
 - [ ] Threat model and independent security review
-- [ ] End-to-end encryption with key recovery and rotation design
+- [ ] End-to-end encryption with key recovery, rotation and device lifecycle design
 - [ ] Restore and disaster-recovery exercises
 - [ ] Object-store and regional failure testing
 - [ ] Load testing and documented SLOs
 - [ ] Signed installers and verified auto-update channel
 - [ ] Accessibility, localization and compatibility review
 - [ ] Public API and on-disk format compatibility policy
+- [ ] Documented service terms, privacy policy and data export/deletion process

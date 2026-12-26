@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Persistent local file catalog for Cloud"
 
 [dependencies]
+blake3.workspace = true
 rusqlite.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
