@@ -1269,42 +1269,42 @@ impl App {
             );
         }
 
+        let pagination_footer: Element<'_, Message> = if self.listing.truncated
+            && !self.loading
+            && !matches!(self.section, Section::Trash | Section::Duplicates)
+        {
+            button(
+                row![
+                    color_icon("refresh", 15.0),
+                    text(if self.load_more_pending {
+                        "Loading more…".to_owned()
+                    } else {
+                        format!("Load {MAX_LIST_ENTRIES} more")
+                    })
+                    .size(11),
+                ]
+                .spacing(7)
+                .align_y(Alignment::Center),
+            )
+            .style(button::secondary)
+            .padding([8, 13])
+            .on_press_maybe((!self.load_more_pending).then_some(Message::LoadMore))
+            .into()
+        } else if self.listing.truncated {
+            text(format!(
+                "Showing the first {MAX_LIST_ENTRIES} items. Refine your search to narrow the list."
+            ))
+            .size(10)
+            .into()
+        } else {
+            Space::new().height(Length::Fixed(1.0)).into()
+        };
+
         let table_content = column![
             container(file_rows)
                 .width(Length::Fill)
                 .padding(9),
-            if self.listing.truncated
-                && !self.loading
-                && !matches!(self.section, Section::Trash | Section::Duplicates)
-            {
-                button(
-                    row![
-                        color_icon("refresh", 15.0),
-                        text(if self.load_more_pending {
-                            "Loading more…".to_owned()
-                        } else {
-                            format!("Load {MAX_LIST_ENTRIES} more")
-                        })
-                        .size(11),
-                    ]
-                    .spacing(7)
-                    .align_y(Alignment::Center),
-                )
-                .style(button::secondary)
-                .padding([8, 13])
-                .on_press_maybe(
-                    (!self.load_more_pending).then_some(Message::LoadMore),
-                )
-                .into()
-            } else if self.listing.truncated {
-                text(format!(
-                    "Showing the first {MAX_LIST_ENTRIES} items. Refine your search to narrow the list."
-                ))
-                .size(10)
-                .into()
-            } else {
-                text("").size(1).into()
-            },
+            pagination_footer,
         ]
         .spacing(8);
 

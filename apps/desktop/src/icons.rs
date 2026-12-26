@@ -7,7 +7,7 @@ use std::{
 use iced::{
     Color, Element, Length, Theme,
     border::Border,
-    widget::{button, container},
+    widget::container,
 };
 
 use crate::{CatalogEntry, Message};
