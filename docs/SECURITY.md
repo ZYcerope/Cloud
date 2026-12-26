@@ -14,6 +14,7 @@ Do not bind the diagnostics service to a public interface or expose it directly 
 - Parent directories are canonicalized and checked against the vault root before writes and file operations.
 - Imports reject existing destinations using no-clobber installation, including the race where a destination appears during the write.
 - Streamed imports use same-directory tempfile staging, bounded copy and file sync before installation.
+- The no-clobber API never replaces an existing destination, but tempfile does not guarantee an atomic operation on every platform; interruption can leave an orphan temporary hard link for later cleanup.
 - The small-value write_atomic API is an intentional replacement operation and remains separate from import APIs.
 - Snapshot payloads and metadata sidecars are staged before installation; ordinary write failures clean up the associated temporary files.
 - The standard Delete action moves items into a hidden local trash directory and records the original relative path for restoration.
