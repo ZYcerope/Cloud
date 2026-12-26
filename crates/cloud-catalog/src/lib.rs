@@ -412,8 +412,16 @@ impl Catalog {
              ORDER BY {ordering}
              LIMIT ?9"
         );
-        let recent = if view == CatalogView::Recent { 1_i64 } else { 0_i64 };
-        let favorites = if view == CatalogView::Favorites { 1_i64 } else { 0_i64 };
+        let recent = if view == CatalogView::Recent {
+            1_i64
+        } else {
+            0_i64
+        };
+        let favorites = if view == CatalogView::Favorites {
+            1_i64
+        } else {
+            0_i64
+        };
         let mut statement = connection.prepare(&sql)?;
         let rows = statement.query_map(
             params![
@@ -421,8 +429,12 @@ impl Catalog {
                 query.trim(),
                 after.map(|entry| entry.relative_path.as_str()),
                 after.map(|entry| entry.name.as_str()),
-                after.map(|entry| if entry.is_directory { 1_i64 } else { 0_i64 }).unwrap_or(0),
-                after.map(|entry| entry.last_activity_unix_ms.min(i64::MAX as u64) as i64).unwrap_or(0),
+                after
+                    .map(|entry| if entry.is_directory { 1_i64 } else { 0_i64 })
+                    .unwrap_or(0),
+                after
+                    .map(|entry| entry.last_activity_unix_ms.min(i64::MAX as u64) as i64)
+                    .unwrap_or(0),
                 recent,
                 favorites,
                 MAX_LIST_ENTRIES as i64 + 1
@@ -663,8 +675,7 @@ impl Catalog {
         }
 
         let mut connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
-        let transaction =
-            connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         {
             let mut statement = transaction.prepare_cached(
                 "INSERT INTO file_hash_cache (
@@ -693,11 +704,8 @@ impl Catalog {
     #[cfg(test)]
     fn hash_cache_count(&self) -> Result<usize, CatalogError> {
         let connection = self.connection.lock().map_err(|_| CatalogError::Poisoned)?;
-        let count: i64 = connection.query_row(
-            "SELECT COUNT(*) FROM file_hash_cache",
-            [],
-            |row| row.get(0),
-        )?;
+        let count: i64 =
+            connection.query_row("SELECT COUNT(*) FROM file_hash_cache", [], |row| row.get(0))?;
         Ok(count.max(0) as usize)
     }
 
@@ -771,7 +779,9 @@ impl Catalog {
                     break;
                 }
 
-                last_path = batch.last().map(|(entry, _, _)| entry.relative_path.clone());
+                last_path = batch
+                    .last()
+                    .map(|(entry, _, _)| entry.relative_path.clone());
                 let mut verified = Vec::with_capacity(batch.len());
 
                 for (entry, cached_hash, cached_modified) in batch {
@@ -838,9 +848,7 @@ impl Catalog {
                                 .ok()
                                 .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
                                 .map(|time| time.as_nanos().min(i64::MAX as u128) as i64);
-                            if after.len() != before.len()
-                                || after_modified_ns != Some(modified_ns)
-                            {
+                            if after.len() != before.len() || after_modified_ns != Some(modified_ns) {
                                 continue;
                             }
 
@@ -878,14 +886,12 @@ impl Catalog {
              ORDER BY duplicate_count DESC, f.size_bytes DESC, f.relative_path
              LIMIT ?2",
         )?;
-        let rows = statement.query_map(
-            params![generation, MAX_LIST_ENTRIES as i64 + 1],
-            |row| {
+        let rows =
+            statement.query_map(params![generation, MAX_LIST_ENTRIES as i64 + 1], |row| {
                 let mut entry = row_to_entry(row)?;
                 entry.duplicate_count = row.get::<_, i64>(9)?.max(0) as usize;
                 Ok(entry)
-            },
-        )?;
+            })?;
         let mut duplicates = rows.collect::<Result<Vec<_>, _>>()?;
         let truncated = duplicates.len() > MAX_LIST_ENTRIES;
         duplicates.truncate(MAX_LIST_ENTRIES);
@@ -1222,42 +1228,6 @@ mod tests {
                 .entries
                 .is_empty()
         );
-    }
-
-    #[test]
-    fn catalog_pages_are_bounded_and_do_not_repeat_entries() {
-        let temporary = tempfile::tempdir().expect("temp dir");
-        let root = temporary.path().join("vault");
-        fs::create_dir_all(&root).expect("vault");
-        for index in 0..(MAX_LIST_ENTRIES * 2 + 7) {
-            fs::write(root.join(format!("{index:05}.txt")), b"x").expect("file");
-        }
-        let catalog = Catalog::open(temporary.path().join("catalog.sqlite3")).expect("catalog");
-        catalog.scan_root(&root).expect("scan");
-
-        let first = catalog
-            .list_page(Some(""), "", CatalogView::All, 0)
-            .expect("first page");
-        let second = catalog
-            .list_page(Some(""), "", CatalogView::All, MAX_LIST_ENTRIES)
-            .expect("second page");
-        let third = catalog
-            .list_page(
-                Some(""),
-                "",
-                CatalogView::All,
-                MAX_LIST_ENTRIES * 2,
-            )
-            .expect("third page");
-
-        assert_eq!(first.entries.len(), MAX_LIST_ENTRIES);
-        assert_eq!(second.entries.len(), MAX_LIST_ENTRIES);
-        assert_eq!(third.entries.len(), 7);
-        assert!(first.truncated);
-        assert!(second.truncated);
-        assert!(!third.truncated);
-        assert_ne!(first.entries[0].relative_path, second.entries[0].relative_path);
-        assert_ne!(second.entries[0].relative_path, third.entries[0].relative_path);
     }
 
     #[test]

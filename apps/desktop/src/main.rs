@@ -18,7 +18,7 @@ use iced::{
 use rfd::AsyncFileDialog;
 
 mod icons;
-use icons::{card_style, file_icon, color_icon, row_style};
+use icons::{card_style, color_icon, file_icon, row_style};
 
 fn main() -> iced::Result {
     iced::application(App::boot, App::update, App::view)
@@ -424,7 +424,9 @@ impl App {
                     .entries
                     .last()
                     .map(|entry| entry.relative_path.as_str());
-                if generation != self.load_generation || current_cursor != Some(cursor_path.as_str()) {
+                if generation != self.load_generation
+                    || current_cursor != Some(cursor_path.as_str())
+                {
                     self.load_more_pending = false;
                     return Task::none();
                 }
@@ -1063,7 +1065,9 @@ impl App {
             Section::Images => String::from("A smart collection of image files"),
             Section::Documents => String::from("A smart collection of documents and notes"),
             Section::Media => String::from("A smart collection of video and audio files"),
-            Section::Duplicates => String::from("Exact-content matches from a cached, verified hash scan"),
+            Section::Duplicates => {
+                String::from("Exact-content matches from a cached, verified hash scan")
+            },
             Section::Trash => String::from("Restore items or remove them permanently"),
         };
 

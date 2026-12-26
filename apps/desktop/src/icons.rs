@@ -155,4 +155,3 @@ pub(crate) fn row_style(_: &Theme) -> container::Style {
             .rounded(11.0),
     )
 }
-
