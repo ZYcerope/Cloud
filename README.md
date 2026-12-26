@@ -34,7 +34,7 @@ Update 0.4.4 hardens local writes: streamed imports cannot replace an existing d
 | Color-coded SVG navigation and file icons | Implemented |
 | Real local vault and native multi-file import | Implemented |
 | No-clobber streaming import installation | Implemented |
-| Atomic local snapshot payload and sidecar installation | Implemented |
+| Temporary-file snapshot payload and sidecar staging | Implemented |
 | Create folders, rename items and navigate breadcrumbs | Implemented |
 | Recoverable Recently Deleted with restore | Implemented |
 | Smart Images, Documents and Media collections | Implemented |
