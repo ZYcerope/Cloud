@@ -503,7 +503,13 @@ impl LocalVault {
             return Err(error);
         }
 
-        let versions = self.list_snapshots(&original_path).await?;
+        let versions = match self.list_snapshots(&original_path).await {
+            Ok(versions) => versions,
+            Err(error) => {
+                let _ = self.remove_snapshot_files(&id).await;
+                return Err(error);
+            }
+        };
         for obsolete in versions.into_iter().skip(MAX_SNAPSHOTS_PER_FILE) {
             self.remove_snapshot_files(&obsolete.id).await?;
         }
@@ -758,7 +764,7 @@ impl LocalVault {
         .await
     }
 
-    /// Stream into a bounded Tokio buffer and rename the completed file into place.
+    /// Stream into a bounded temporary file and install only if the destination is absent.
     pub async fn write_stream<R>(
         &self,
         relative: impl AsRef<Path>,
@@ -872,6 +878,24 @@ mod tests {
             .expect("stream read succeeds");
 
         assert_eq!(restored, b"streamed cloud payload");
+    }
+
+    #[tokio::test]
+    async fn write_atomic_explicitly_replaces_an_existing_file() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let vault = LocalVault::open(directory.path())
+            .await
+            .expect("vault opens");
+        vault
+            .write_atomic("replace.txt", b"old")
+            .await
+            .expect("initial write");
+        vault
+            .write_atomic("replace.txt", b"new")
+            .await
+            .expect("explicit atomic replacement");
+
+        assert_eq!(vault.read("replace.txt").await.expect("read"), b"new");
     }
 
     #[tokio::test]
