@@ -61,7 +61,7 @@ A rename updates the path prefix in the same metadata catalog so directory desce
 
 ## Local storage and imports
 
-The local vault owns filesystem paths. Imports use bounded streaming copy through a tempfile object created in the destination directory, sync the completed file and install with no-clobber persistence. The destination is never replaced if another writer creates it after the import begins. The small-value write_atomic API is explicitly documented as a replacement operation; it is not used for external imports. Snapshot payloads and sidecars use the same temporary-file discipline, and partial snapshot creation is cleaned up on ordinary errors. Directory enumeration skips symlinks and limits a snapshot to 2,000 entries. Empty directories can be removed, while non-empty directories are deliberately preserved.
+The local vault owns filesystem paths. Imports use bounded streaming copy through a tempfile object created in the destination directory, sync the completed file and install with no-clobber persistence. The destination is never replaced if another writer creates it after the import begins. The no-clobber operation is not guaranteed to be atomic on every platform, so crash recovery must identify and clean temporary hard links. The small-value write_atomic API is explicitly documented as a replacement operation; it is not used for external imports. Snapshot payloads and sidecars use the same temporary-file discipline, and partial snapshot creation is cleaned up on ordinary errors. Directory enumeration skips symlinks and limits a snapshot to 2,000 entries. Empty directories can be removed, while non-empty directories are deliberately preserved.
 
 ## Recoverable local trash
 
