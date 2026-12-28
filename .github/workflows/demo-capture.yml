@@ -221,7 +221,7 @@ jobs:
           test -s artifacts/cloud-library-tour.gif
           test -s artifacts/cloud-collections-tour.gif
       - name: Upload verified demo artifacts
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: cloud-0.4.4-demo-captures
           path: artifacts/
